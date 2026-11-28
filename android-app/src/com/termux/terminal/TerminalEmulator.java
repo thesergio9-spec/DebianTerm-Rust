@@ -399,6 +399,10 @@ public final class TerminalEmulator {
         }
         if (handle > 0L) {
             mRustHandle = handle;
+            try {
+                android.util.Log.i("DebianTermRust", "TerminalEmulator active handle=" + handle + " (" + columns + "x" + rows + ")");
+            } catch (Throwable ignored) {
+            }
             mScreen = mMainBuffer = new TerminalBuffer(1, 1, 1);
             mAltBuffer = new TerminalBuffer(1, 1, 1);
             setCursorStyle();

@@ -19,6 +19,10 @@ public final class RustBridge {
         try {
             System.loadLibrary("debianterm_core");
             sLoaded = true;
+            try {
+                android.util.Log.i("DebianTermRust", "Loaded libdebianterm_core.so: " + nativeCoreVersion());
+            } catch (Throwable ignored) {
+            }
             return true;
         } catch (UnsatisfiedLinkError e) {
             return false;

@@ -106,7 +106,7 @@ PYEOF
 echo "[6/7] Aligning APK with zipalign..."
 zipalign -f -p 4 build/unaligned.apk build/aligned.apk
 
-KEYSTORE="$ROOT_DIR/build/debug.keystore"
+KEYSTORE="${KEYSTORE:-$ROOT_DIR/build/debug.keystore}"
 if [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -v \
     -keystore "$KEYSTORE" \
