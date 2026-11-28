@@ -210,7 +210,7 @@ pub fn create_subprocess(
             if pts < 0 {
                 libc::_exit(126);
             }
-            if libc::ioctl(pts, libc::TIOCSCTTY as libc::c_ulong, 0) < 0 {
+            if libc::ioctl(pts, libc::TIOCSCTTY as libc::Ioctl, 0) < 0 {
                 // Non-fatal in restricted containers without controlling-tty privilege.
             }
             let _ = set_pty_window_size_fd(pts, rows, cols, cell_width, cell_height);
@@ -253,7 +253,7 @@ pub fn set_pty_window_size_fd(
         ws_ypixel: rows.saturating_mul(cell_height),
     };
     // SAFETY: `fd` is checked by kernel `ioctl` and `ws` points to a valid `libc::winsize`.
-    let rc = unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &ws) };
+    let rc = unsafe { libc::ioctl(fd, libc::TIOCSWINSZ as libc::Ioctl, &ws) };
     if rc < 0 {
         return Err(io::Error::last_os_error());
     }

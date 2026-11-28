@@ -141,6 +141,12 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
         self.follow_output && !self.auto_scroll_disabled
     }
 
+    /// Returns whether the main buffer scrolled due to new output within `window_ns`.
+    pub fn has_recent_output_scroll(&self, window_ns: i64) -> bool {
+        self.last_output_scroll_ns != 0
+            && (Self::monotonic_ns().saturating_sub(self.last_output_scroll_ns)) <= window_ns
+    }
+
     /// Returns whether manual auto-scroll suppression is active.
     pub fn is_auto_scroll_disabled(&self) -> bool {
         self.auto_scroll_disabled

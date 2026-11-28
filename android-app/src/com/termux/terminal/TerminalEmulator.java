@@ -2,6 +2,8 @@ package com.termux.terminal;
 
 import android.util.Base64;
 
+import com.debianchroot.term.RustBridge;
+
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
@@ -313,6 +315,13 @@ public final class TerminalEmulator {
     private SixelDecoder mSixelDecoder = null;
     private boolean mSixelEnabled = true;
 
+    private long mRustHandle = 0L;
+    private final int[] mRustState = new int[15];
+    private int mLastRustBellCount = 0;
+    private int mLastRustColorsChanged = 0;
+    private boolean mLastRustCursorEnabled = true;
+    private String mLastRustTitle = null;
+
     private static final String LOG_TAG = "TerminalEmulator";
 
     private boolean isDecsetInternalBitSet(int bit) {
@@ -375,8 +384,6 @@ public final class TerminalEmulator {
 
     public TerminalEmulator(TerminalOutput session, int columns, int rows, int cellWidthPixels, int cellHeightPixels, Integer transcriptRows, TerminalSessionClient client) {
         mSession = session;
-        mScreen = mMainBuffer = new TerminalBuffer(columns, getTerminalTranscriptRows(transcriptRows), rows);
-        mAltBuffer = new TerminalBuffer(columns, rows, rows);
         mClient = client;
         mRows = rows;
         mVisualRows = rows;
@@ -384,7 +391,157 @@ public final class TerminalEmulator {
         mCellWidthPixels = cellWidthPixels;
         mCellHeightPixels = cellHeightPixels;
         mTabStop = new boolean[mColumns];
+
+        long handle = 0L;
+        if (RustBridge.ensureLoaded()) {
+            handle = RustBridge.nativeTermCreate(
+                columns, rows, cellWidthPixels, cellHeightPixels, getTerminalTranscriptRows(transcriptRows));
+        }
+        if (handle > 0L) {
+            mRustHandle = handle;
+            mScreen = mMainBuffer = new TerminalBuffer(1, 1, 1);
+            mAltBuffer = new TerminalBuffer(1, 1, 1);
+            setCursorStyle();
+            syncThemePaletteToRust();
+            refreshRustState(false);
+            mSession.onColorsChanged();
+            return;
+        }
+
+        mScreen = mMainBuffer = new TerminalBuffer(columns, getTerminalTranscriptRows(transcriptRows), rows);
+        mAltBuffer = new TerminalBuffer(columns, rows, rows);
         reset();
+    }
+
+    public boolean isRustBacked() {
+        return mRustHandle > 0L;
+    }
+
+    public long getRustHandle() {
+        return mRustHandle;
+    }
+
+    public int getActiveTranscriptRows() {
+        if (mRustHandle > 0L) {
+            return mRustState[9];
+        }
+        return mScreen.getActiveTranscriptRows();
+    }
+
+    public int getActiveRows() {
+        if (mRustHandle > 0L) {
+            return mRustState[9] + mRows;
+        }
+        return mScreen.getActiveRows();
+    }
+
+    public long getBaseAbsoluteRow() {
+        if (mRustHandle > 0L) {
+            return ((((long) mRustState[10]) << 32) | (mRustState[11] & 0xFFFFFFFFL));
+        }
+        return mScreen.getBaseAbsoluteRow();
+    }
+
+    public void resetColorsFromScheme() {
+        mColors.reset();
+        if (mRustHandle > 0L) {
+            syncThemePaletteToRust();
+        }
+    }
+
+    public synchronized void destroyNative() {
+        if (mRustHandle > 0L) {
+            long h = mRustHandle;
+            mRustHandle = 0L;
+            RustBridge.nativeTermDestroy(h);
+        }
+    }
+
+    @Override
+    protected void finalize() throws Throwable {
+        try {
+            destroyNative();
+        } finally {
+            super.finalize();
+        }
+    }
+
+    private void syncThemePaletteToRust() {
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermSetPalette(mRustHandle, TerminalColors.COLOR_SCHEME.mDefaultColors);
+            System.arraycopy(TerminalColors.COLOR_SCHEME.mDefaultColors, 0, mColors.mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
+        }
+    }
+
+    private void writeRustReplies(byte[] replies) {
+        if (replies != null && replies.length > 0) {
+            mSession.write(replies, 0, replies.length);
+        }
+    }
+
+    private void refreshRustState(boolean dispatchCallbacks) {
+        if (mRustHandle <= 0L) return;
+        int[] st = RustBridge.nativeTermGetState(mRustHandle);
+        if (st == null || st.length < 15) return;
+
+        System.arraycopy(st, 0, mRustState, 0, 15);
+        mCursorRow = st[0];
+        mCursorCol = st[1];
+        mCursorStyle = st[2];
+        mVisualRows = st[13];
+
+        boolean curEnabled = (st[12] & (1 << 7)) != 0;
+        if (!dispatchCallbacks) {
+            mLastRustBellCount = st[7];
+            mLastRustColorsChanged = st[14];
+            mLastRustCursorEnabled = curEnabled;
+            String t = RustBridge.nativeTermGetTitle(mRustHandle);
+            mLastRustTitle = (t != null && !t.isEmpty()) ? t : null;
+            mTitle = mLastRustTitle;
+            int[] pal = RustBridge.nativeTermGetPalette(mRustHandle);
+            if (pal != null && pal.length == TextStyle.NUM_INDEXED_COLORS) {
+                System.arraycopy(pal, 0, mColors.mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
+            }
+            return;
+        }
+
+        if (curEnabled != mLastRustCursorEnabled) {
+            mLastRustCursorEnabled = curEnabled;
+            if (mClient != null) {
+                mClient.onTerminalCursorStateChange(curEnabled);
+            }
+        }
+
+        if (st[7] > mLastRustBellCount) {
+            int delta = st[7] - mLastRustBellCount;
+            mLastRustBellCount = st[7];
+            for (int i = 0; i < delta; i++) {
+                mSession.onBell();
+            }
+        }
+
+        if (st[14] != mLastRustColorsChanged) {
+            mLastRustColorsChanged = st[14];
+            int[] pal = RustBridge.nativeTermGetPalette(mRustHandle);
+            if (pal != null && pal.length == TextStyle.NUM_INDEXED_COLORS) {
+                System.arraycopy(pal, 0, mColors.mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
+            }
+            mSession.onColorsChanged();
+        }
+
+        String rawTitle = RustBridge.nativeTermGetTitle(mRustHandle);
+        String newTitle = (rawTitle != null && !rawTitle.isEmpty()) ? rawTitle : null;
+        if (!Objects.equals(mLastRustTitle, newTitle)) {
+            String oldTitle = mLastRustTitle;
+            mLastRustTitle = newTitle;
+            mTitle = newTitle;
+            mSession.titleChanged(oldTitle, newTitle);
+        }
+
+        String clip;
+        while ((clip = RustBridge.nativeTermPopClipboard(mRustHandle)) != null) {
+            mSession.onCopyTextToClipboard(clip);
+        }
     }
 
     public void updateTerminalSessionClient(TerminalSessionClient client) {
@@ -398,6 +555,9 @@ public final class TerminalEmulator {
     }
 
     public boolean isAlternateBufferActive() {
+        if (mRustHandle > 0L) {
+            return mRustState[3] != 0;
+        }
         return mScreen == mAltBuffer;
     }
 
@@ -412,6 +572,10 @@ public final class TerminalEmulator {
      * @param mouseButton one of the MOUSE_* constants of this class.
      */
     public void sendMouseEvent(int mouseButton, int column, int row, boolean pressed) {
+        if (mRustHandle > 0L) {
+            writeRustReplies(RustBridge.nativeTermSendMouseEvent(mRustHandle, mouseButton, column, row, pressed));
+            return;
+        }
         if (column < 1) column = 1;
         if (column > mColumns) column = mColumns;
         if (row < 1) row = 1;
@@ -437,9 +601,27 @@ public final class TerminalEmulator {
         this.mCellHeightPixels = cellHeightPixels;
 
         if (mRows == rows && mColumns == columns) {
+            if (mRustHandle > 0L) {
+                RustBridge.nativeTermResize(mRustHandle, columns, rows, cellWidthPixels, cellHeightPixels);
+            }
             return;
         } else if (columns < 2 || rows < 2) {
             throw new IllegalArgumentException("rows=" + rows + ", columns=" + columns);
+        }
+
+        if (mRustHandle > 0L) {
+            if (mVisualRows == mRows || mVisualRows > rows) {
+                mVisualRows = rows;
+            }
+            mRows = rows;
+            mColumns = columns;
+            mTopMargin = 0;
+            mBottomMargin = mRows;
+            mLeftMargin = 0;
+            mRightMargin = mColumns;
+            RustBridge.nativeTermResize(mRustHandle, columns, rows, cellWidthPixels, cellHeightPixels);
+            refreshRustState(false);
+            return;
         }
 
         if (mRows != rows) {
@@ -490,16 +672,16 @@ public final class TerminalEmulator {
     }
 
     public int getCursorRow() {
-        return mCursorRow;
+        return (mRustHandle > 0L) ? mRustState[0] : mCursorRow;
     }
 
     public int getCursorCol() {
-        return mCursorCol;
+        return (mRustHandle > 0L) ? mRustState[1] : mCursorCol;
     }
 
     /** Get the terminal cursor style. It will be one of {@link #TERMINAL_CURSOR_STYLES_LIST} */
     public int getCursorStyle() {
-        return mCursorStyle;
+        return (mRustHandle > 0L) ? mRustState[2] : mCursorStyle;
     }
 
     /** Set the terminal cursor style. */
@@ -513,18 +695,31 @@ public final class TerminalEmulator {
             mCursorStyle = DEFAULT_TERMINAL_CURSOR_STYLE;
         else
             mCursorStyle = cursorStyle;
+
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermSetCursorStyle(mRustHandle, mCursorStyle);
+        }
     }
 
     public boolean isReverseVideo() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 1)) != 0;
+        }
         return isDecsetInternalBitSet(DECSET_BIT_REVERSE_VIDEO);
     }
 
 
 
     public boolean isCursorEnabled() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 7)) != 0;
+        }
         return isDecsetInternalBitSet(DECSET_BIT_CURSOR_ENABLED);
     }
     public boolean shouldCursorBeVisible() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & 1) != 0;
+        }
         if (!isCursorEnabled())
             return false;
         else
@@ -533,24 +728,41 @@ public final class TerminalEmulator {
 
     public void setCursorBlinkingEnabled(boolean cursorBlinkingEnabled) {
         this.mCursorBlinkingEnabled = cursorBlinkingEnabled;
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermSetCursorBlink(mRustHandle, mCursorBlinkingEnabled, mCursorBlinkState);
+            refreshRustState(false);
+        }
     }
 
     public void setCursorBlinkState(boolean cursorBlinkState) {
         this.mCursorBlinkState = cursorBlinkState;
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermSetCursorBlink(mRustHandle, mCursorBlinkingEnabled, mCursorBlinkState);
+            refreshRustState(false);
+        }
     }
 
 
 
     public boolean isKeypadApplicationMode() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 5)) != 0;
+        }
         return isDecsetInternalBitSet(DECSET_BIT_APPLICATION_KEYPAD);
     }
 
     public boolean isCursorKeysApplicationMode() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 4)) != 0;
+        }
         return isDecsetInternalBitSet(DECSET_BIT_APPLICATION_CURSOR_KEYS);
     }
 
     /** If mouse events are being sent as escape codes to the terminal. */
     public boolean isMouseTrackingActive() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 6)) != 0;
+        }
         return isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE) || isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT);
     }
 
@@ -566,6 +778,13 @@ public final class TerminalEmulator {
      * @param length the number of bytes in the array to process
      */
     public void append(byte[] buffer, int length) {
+        if (mRustHandle > 0L) {
+            if (length > 0 && buffer != null) {
+                writeRustReplies(RustBridge.nativeTermAppendLen(mRustHandle, buffer, length));
+                refreshRustState(true);
+            }
+            return;
+        }
         for (int i = 0; i < length; i++)
             processByte(buffer[i]);
         if (length > 0) {
@@ -1229,9 +1448,16 @@ public final class TerminalEmulator {
 
     public void setSixelEnabled(boolean enabled) {
         mSixelEnabled = enabled;
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermSetSixelEnabled(mRustHandle, enabled);
+            refreshRustState(false);
+        }
     }
 
     public boolean isSixelEnabled() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 8)) != 0;
+        }
         return mSixelEnabled;
     }
 
@@ -2791,10 +3017,15 @@ public final class TerminalEmulator {
     }
 
     public int getScrollCounter() {
-        return mScrollCounter;
+        return (mRustHandle > 0L) ? mRustState[8] : mScrollCounter;
     }
 
     public void clearScrollCounter() {
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermClearScrollCounter(mRustHandle);
+            mRustState[8] = 0;
+            return;
+        }
         mScrollCounter = 0;
     }
 
@@ -2809,6 +3040,11 @@ public final class TerminalEmulator {
 
     /** Restores scrolled-up viewport distance after a settled CSI 3 J redraw if transcript rebuilt. */
     public void resolvePendingClearScrollRestore() {
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermResolvePendingClearScrollRestore(mRustHandle);
+            refreshRustState(false);
+            return;
+        }
         if (!mHasPendingClearScrollRestore || isSynchronizedOutputActive() || mEraseSettleActive) {
             return;
         }
@@ -2825,6 +3061,9 @@ public final class TerminalEmulator {
     }
 
     public boolean isSynchronizedOutputActive() {
+        if (mRustHandle > 0L) {
+            return mRustState[6] != 0;
+        }
         if (!isDecsetInternalBitSet(DECSET_BIT_SYNCHRONIZED_OUTPUT)) return false;
         long now = System.nanoTime();
         boolean underMax = (mSyncOutputStartNs == 0L || (now - mSyncOutputStartNs) < SYNC_OUTPUT_MAX_HOLD_NS);
@@ -2837,6 +3076,11 @@ public final class TerminalEmulator {
      * or destructive full-screen erase settle window is active, or 0 when ready to render immediately.
      */
     public long getDeferredScreenUpdateDelayMs() {
+        if (mRustHandle > 0L) {
+            long delay = RustBridge.nativeTermGetDeferredScreenUpdateDelayMs(mRustHandle);
+            refreshRustState(false);
+            return delay;
+        }
         if (isDecsetInternalBitSet(DECSET_BIT_SYNCHRONIZED_OUTPUT)) {
             long now = System.nanoTime();
             if (mSyncOutputStartNs == 0L) mSyncOutputStartNs = now;
@@ -2874,13 +3118,23 @@ public final class TerminalEmulator {
 
     public void setVisualRows(int visualRows) {
         mVisualRows = Math.max(2, Math.min(mRows, visualRows));
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermSetVisualRows(mRustHandle, visualRows);
+            refreshRustState(false);
+        }
     }
 
     public int getVisualRows() {
+        if (mRustHandle > 0L) {
+            return isAlternateBufferActive() ? mRows : Math.max(Math.min(2, mRows), Math.min(mRows, mRustState[13]));
+        }
         return isAlternateBufferActive() ? mRows : Math.max(2, Math.min(mRows, mVisualRows));
     }
 
     public int getMaxTopRow() {
+        if (mRustHandle > 0L) {
+            return mRustState[5];
+        }
         if (isAlternateBufferActive()) return 0;
         int visRows = getVisualRows();
         if (visRows >= mRows) return 0;
@@ -2890,18 +3144,32 @@ public final class TerminalEmulator {
     }
 
     public boolean isFollowingOutput() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 2)) != 0;
+        }
         return mFollowOutput && !mAutoScrollDisabled;
     }
 
     public boolean hasRecentOutputScroll(long windowNs) {
+        if (mRustHandle > 0L) {
+            return RustBridge.nativeTermHasRecentOutputScroll(mRustHandle, windowNs);
+        }
         return mLastScrollOutputNs != 0L && (System.nanoTime() - mLastScrollOutputNs) <= windowNs;
     }
 
     public boolean isAutoScrollDisabled() {
+        if (mRustHandle > 0L) {
+            return (mRustState[12] & (1 << 3)) != 0;
+        }
         return mAutoScrollDisabled;
     }
 
     public void toggleAutoScrollDisabled() {
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermToggleAutoScrollDisabled(mRustHandle);
+            refreshRustState(false);
+            return;
+        }
         mAutoScrollDisabled = !mAutoScrollDisabled;
         if (mAutoScrollDisabled) {
             if (mFollowOutput) {
@@ -2914,12 +3182,22 @@ public final class TerminalEmulator {
     }
 
     public void pinViewportToBottom() {
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermPinViewportToBottom(mRustHandle);
+            refreshRustState(false);
+            return;
+        }
         mHasPendingClearScrollRestore = false;
         mFollowOutput = true;
         mAnchoredDocRow = mMainBuffer.getBaseAbsoluteRow() + getMaxTopRow();
     }
 
     public void freezeViewportAtOffset(double externalRowOffset) {
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermFreezeViewportAtOffset(mRustHandle, externalRowOffset);
+            refreshRustState(false);
+            return;
+        }
         mFollowOutput = false;
         int rowsInHistory = mMainBuffer.getActiveTranscriptRows();
         int maxTopRow = getMaxTopRow();
@@ -2928,6 +3206,11 @@ public final class TerminalEmulator {
     }
 
     public void setViewportOffset(double externalRowOffset) {
+        if (mRustHandle > 0L) {
+            RustBridge.nativeTermSetViewportOffset(mRustHandle, externalRowOffset);
+            refreshRustState(false);
+            return;
+        }
         mHasPendingClearScrollRestore = false;
         int maxTopRow = getMaxTopRow();
         if (externalRowOffset >= maxTopRow - 0.15 && !mAutoScrollDisabled) {
@@ -2938,6 +3221,9 @@ public final class TerminalEmulator {
     }
 
     public double getViewportOffset() {
+        if (mRustHandle > 0L) {
+            return RustBridge.nativeTermGetViewportOffset(mRustHandle);
+        }
         if (isAlternateBufferActive()) return 0.0;
         int maxTopRow = getMaxTopRow();
         if (mFollowOutput && !mAutoScrollDisabled) return (double) maxTopRow;
@@ -2962,6 +3248,18 @@ public final class TerminalEmulator {
 
     /** Reset terminal state so user can interact with it regardless of present state. */
     public void reset() {
+        if (mRustHandle > 0L) {
+            setCursorStyle();
+            mSixelDecoder = null;
+            mUtf8Index = mUtf8ToFollow = 0;
+            RustBridge.nativeTermReset(mRustHandle);
+            RustBridge.nativeTermSetSixelEnabled(mRustHandle, mSixelEnabled);
+            RustBridge.nativeTermSetCursorBlink(mRustHandle, mCursorBlinkingEnabled, mCursorBlinkState);
+            syncThemePaletteToRust();
+            refreshRustState(false);
+            mSession.onColorsChanged();
+            return;
+        }
         setCursorStyle();
         mArgIndex = 0;
         mContinueSequence = false;
@@ -3002,11 +3300,22 @@ public final class TerminalEmulator {
     }
 
     public String getSelectedText(int x1, int y1, int x2, int y2) {
-        return mScreen.getSelectedText(x1, y1, x2, y2);
+        return getSelectedText(x1, y1, x2, y2, true, false);
+    }
+
+    public String getSelectedText(int x1, int y1, int x2, int y2, boolean joinBack, boolean joinFull) {
+        if (mRustHandle > 0L) {
+            String s = RustBridge.nativeTermGetSelectedText(mRustHandle, x1, y1, x2, y2, joinBack, joinFull);
+            return s != null ? s : "";
+        }
+        return mScreen.getSelectedText(x1, y1, x2, y2, joinBack, joinFull);
     }
 
     /** Get the terminal session's title (null if not set). */
     public String getTitle() {
+        if (mRustHandle > 0L) {
+            return mLastRustTitle;
+        }
         return mTitle;
     }
 
@@ -3021,6 +3330,10 @@ public final class TerminalEmulator {
 
     /** If DECSET 2004 is set, prefix paste with "\033[200~" and suffix with "\033[201~". */
     public void paste(String text) {
+        if (mRustHandle > 0L) {
+            writeRustReplies(RustBridge.nativeTermPaste(mRustHandle, text != null ? text : ""));
+            return;
+        }
         // First: Always remove escape key and C1 control characters [0x80,0x9F]:
         text = text.replaceAll("(\u001B|[\u0080-\u009F])", "");
         // Second: Replace all newlines (\n) or CRLF (\r\n) with carriage returns (\r).

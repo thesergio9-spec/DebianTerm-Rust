@@ -9,6 +9,7 @@ use crate::terminal::style::{
 use super::{
     DECSET_BIT_APPLICATION_CURSOR_KEYS, DECSET_BIT_APPLICATION_KEYPAD, DECSET_BIT_AUTOWRAP,
     DECSET_BIT_BRACKETED_PASTE_MODE, DECSET_BIT_CURSOR_ENABLED, DECSET_BIT_MOUSE_PROTOCOL_SGR,
+    DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT, DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE,
     DECSET_BIT_REVERSE_VIDEO, DECSET_BIT_SHOW_CURSOR, TerminalEmulator, TerminalOutputSink,
 };
 
@@ -90,6 +91,11 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
 
     /// Sends a mouse click/release event in SGR or X10 encoding if tracking is active.
     pub fn send_mouse_event(&mut self, button: i32, column: i32, row: i32, pressed: bool) {
+        let column = column.clamp(1, self.columns.max(1) as i32);
+        let row = row.clamp(1, self.rows.max(1) as i32);
+        if button == 32 && !self.is_decset_internal_bit_set(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT) {
+            return;
+        }
         if self.is_decset_internal_bit_set(DECSET_BIT_MOUSE_PROTOCOL_SGR) {
             let suffix = if pressed { 'M' } else { 'm' };
             let s = format!("\x1b[<{button};{column};{row}{suffix}");
@@ -110,13 +116,18 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
         }
     }
 
-    /// Pastes text into PTY output, wrapping with bracketed paste delimiters when `?2004h` is set.
+    /// Pastes text into PTY output, sanitizing controls and wrapping with bracketed paste delimiters.
     pub fn paste(&mut self, text: &str) {
+        let stripped: String = text
+            .chars()
+            .filter(|&c| c != '\x1b' && !('\u{0080}'..='\u{009F}').contains(&c))
+            .collect();
+        let normalized = stripped.replace("\r\n", "\r").replace('\n', "\r");
         let bracketed = self.is_decset_internal_bit_set(DECSET_BIT_BRACKETED_PASTE_MODE);
         if bracketed {
             self.output.write_bytes(b"\x1b[200~");
         }
-        self.output.write_bytes(text.as_bytes());
+        self.output.write_bytes(normalized.as_bytes());
         if bracketed {
             self.output.write_bytes(b"\x1b[201~");
         }
@@ -137,6 +148,11 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
         self.cursor_style
     }
 
+    /// Sets cursor style (`0` block, `1` underline, `2` bar), defaulting invalid values to `0`.
+    pub fn set_cursor_style(&mut self, style: u32) {
+        self.cursor_style = if style <= 2 { style } else { 0 };
+    }
+
     /// Returns active window title.
     pub fn get_title(&self) -> &str {
         &self.title
@@ -152,10 +168,14 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
         self.cursor_blink_state = state;
     }
 
+    /// Returns whether DECSET 25 cursor rendering is enabled.
+    pub fn is_cursor_enabled(&self) -> bool {
+        self.is_decset_internal_bit_set(DECSET_BIT_CURSOR_ENABLED)
+    }
+
     /// Returns whether cursor should currently be drawn.
     pub fn should_cursor_be_visible(&self) -> bool {
-        self.is_decset_internal_bit_set(DECSET_BIT_CURSOR_ENABLED)
-            && (!self.cursor_blinking_enabled || self.cursor_blink_state)
+        self.is_cursor_enabled() && (!self.cursor_blinking_enabled || self.cursor_blink_state)
     }
 
     /// Returns whether cursor keys application mode (`?1`) is active.
@@ -166,6 +186,23 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
     /// Returns whether keypad application mode (`?66` / `DECKPAM`) is active.
     pub fn is_keypad_application_mode(&self) -> bool {
         self.is_decset_internal_bit_set(DECSET_BIT_APPLICATION_KEYPAD)
+    }
+
+    /// Returns whether mouse tracking (`?1000` or `?1002`) is active.
+    pub fn is_mouse_tracking_active(&self) -> bool {
+        self.is_decset_internal_bit_set(
+            DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE | DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT,
+        )
+    }
+
+    /// Enables or disables inline DCS Sixel parsing.
+    pub fn set_sixel_enabled(&mut self, enabled: bool) {
+        self.sixel_enabled = enabled;
+    }
+
+    /// Returns whether inline DCS Sixel parsing is enabled.
+    pub fn is_sixel_enabled(&self) -> bool {
+        self.sixel_enabled
     }
 
     /// Returns whether reverse video (`?5`) is active.

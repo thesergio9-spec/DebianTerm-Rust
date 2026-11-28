@@ -39,6 +39,24 @@ public final class TerminalSearch {
         if (emulator == null || query == null || query.isEmpty()) {
             return Collections.emptyList();
         }
+        if (emulator.isRustBacked()) {
+            int[] hits = RustBridge.nativeTermSearch(emulator.getRustHandle(), query, caseSensitive);
+            if (hits == null || hits.length < 4) {
+                return Collections.emptyList();
+            }
+            int cols = Math.max(1, emulator.mColumns);
+            List<Match> results = new ArrayList<>(Math.min(MAX_MATCHES, hits.length / 4));
+            for (int i = 0; i + 3 < hits.length && results.size() < MAX_MATCHES; i += 4) {
+                long absRow = (((long) hits[i]) << 32) | (hits[i + 1] & 0xFFFF_FFFFL);
+                int extRow = hits[i + 2];
+                int packed = hits[i + 3];
+                int startCol = (packed >>> 16) & 0xFFFF;
+                int endCol = packed & 0xFFFF;
+                String line = emulator.getSelectedText(0, extRow, cols - 1, extRow, false, false);
+                results.add(new Match(absRow, extRow, startCol, endCol, line));
+            }
+            return results;
+        }
         TerminalBuffer screen = emulator.getScreen();
         if (screen == null) {
             return Collections.emptyList();

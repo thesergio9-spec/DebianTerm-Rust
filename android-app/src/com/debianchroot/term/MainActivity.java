@@ -4132,7 +4132,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             for (TerminalSession s : mService.getSessions()) {
                 TerminalEmulator em = s.getEmulator();
                 if (em != null) {
-                    em.mColors.reset();
+                    em.resetColorsFromScheme();
                 }
             }
         }

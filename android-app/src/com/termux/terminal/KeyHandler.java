@@ -1,5 +1,7 @@
 package com.termux.terminal;
 
+import com.debianchroot.term.RustBridge;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -154,6 +156,9 @@ public final class KeyHandler {
     }
 
     public static String getCode(int keyCode, int keyMode, boolean cursorApp, boolean keypadApplication) {
+        if (RustBridge.ensureLoaded()) {
+            return RustBridge.nativeKeyGetCode(keyCode, keyMode, cursorApp, keypadApplication);
+        }
         boolean numLockOn = (keyMode & KEYMOD_NUM_LOCK) != 0;
         keyMode &= ~KEYMOD_NUM_LOCK;
         switch (keyCode) {

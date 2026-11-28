@@ -7,6 +7,7 @@ import android.graphics.PorterDuff;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 
+import com.debianchroot.term.RustBridge;
 import com.termux.terminal.SixelImage;
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
@@ -14,7 +15,13 @@ import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TextStyle;
 import com.termux.terminal.WcWidth;
 
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Renderer of a {@link TerminalEmulator} into a {@link Canvas}.
@@ -28,6 +35,7 @@ public final class TerminalRenderer {
     private final Paint mTextPaint = new Paint();
     private final Paint mImagePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF mImageDestRect = new RectF();
+    private final Map<String, Bitmap> mRustSixelBitmaps = new HashMap<>();
 
     /** The width of a single mono spaced character obtained by {@link Paint#measureText(String)} on a single 'X'. */
     final float mFontWidth;
@@ -69,6 +77,10 @@ public final class TerminalRenderer {
     /** Render the terminal with continuous sub-row pixel offset (`0 <= subRowOffsetPx < mFontLineSpacing`). */
     public final void render(TerminalEmulator mEmulator, Canvas canvas, int topRow, float subRowOffsetPx,
                              int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
+        if (mEmulator.isRustBacked()) {
+            renderRust(mEmulator, canvas, topRow, subRowOffsetPx, selectionY1, selectionY2, selectionX1, selectionX2);
+            return;
+        }
         final boolean reverseVideo = mEmulator.isReverseVideo();
         final int visRows = mEmulator.getVisualRows();
         final boolean hasSubRowOffset = subRowOffsetPx > 0.5f && topRow < mEmulator.getMaxTopRow();
@@ -206,6 +218,195 @@ public final class TerminalRenderer {
                 mImageDestRect.set(left, top, left + drawW, top + drawH);
                 canvas.drawBitmap(bmp, null, mImageDestRect, mImagePaint);
             }
+        }
+
+        if (hasSubRowOffset) {
+            canvas.restore();
+        }
+    }
+
+    private void renderRust(TerminalEmulator mEmulator, Canvas canvas, int topRow, float subRowOffsetPx,
+                            int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
+        final long handle = mEmulator.getRustHandle();
+        final boolean reverseVideo = mEmulator.isReverseVideo();
+        final int visRows = mEmulator.getVisualRows();
+        final boolean hasSubRowOffset = subRowOffsetPx > 0.5f && topRow < mEmulator.getMaxTopRow();
+        final int endRow = Math.min(mEmulator.mRows,
+            topRow + visRows + (hasSubRowOffset ? 1 : 0));
+        final int columns = mEmulator.mColumns;
+        final int cursorCol = mEmulator.getCursorCol();
+        final int cursorRow = mEmulator.getCursorRow();
+        final boolean cursorVisible = mEmulator.shouldCursorBeVisible();
+        final int cursorShape = mEmulator.getCursorStyle();
+
+        int[] palette = RustBridge.nativeTermGetPalette(handle);
+        if (palette == null || palette.length < TextStyle.NUM_INDEXED_COLORS) {
+            palette = mEmulator.mColors.mCurrentColors;
+        }
+
+        if (reverseVideo) {
+            canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
+        }
+        if (endRow <= topRow || columns <= 0) {
+            return;
+        }
+
+        final String[] rowsText = RustBridge.nativeTermGetRowsText(handle, topRow, endRow);
+        final long[] rowsStyles = RustBridge.nativeTermGetRowsStyles(handle, topRow, endRow);
+
+        if (hasSubRowOffset) {
+            canvas.save();
+            int clipTop = Math.max(0, mFontLineSpacingAndAscent);
+            int clipBottom = mFontLineSpacingAndAscent + visRows * mFontLineSpacing;
+            canvas.clipRect(0, clipTop, canvas.getWidth(), clipBottom);
+        }
+
+        float heightOffset = mFontLineSpacingAndAscent - (hasSubRowOffset ? subRowOffsetPx : 0f);
+        char[] blankFallback = null;
+        for (int row = topRow, rowIdx = 0; row < endRow; row++, rowIdx++) {
+            heightOffset += mFontLineSpacing;
+
+            final int cursorX = (row == cursorRow && cursorVisible) ? cursorCol : -1;
+            int selx1 = -1, selx2 = -1;
+            if (row >= selectionY1 && row <= selectionY2) {
+                if (row == selectionY1) selx1 = selectionX1;
+                selx2 = (row == selectionY2) ? selectionX2 : columns;
+            }
+
+            String rowStr = (rowsText != null && rowIdx < rowsText.length && rowsText[rowIdx] != null)
+                ? rowsText[rowIdx]
+                : "";
+            char[] line = rowStr.toCharArray();
+            int charsUsedInLine = line.length;
+            if (charsUsedInLine == 0) {
+                if (cursorX < 0 && selx1 < 0 && !reverseVideo) {
+                    continue;
+                }
+                if (blankFallback == null || blankFallback.length != columns) {
+                    blankFallback = new char[columns];
+                    Arrays.fill(blankFallback, ' ');
+                }
+                line = blankFallback;
+                charsUsedInLine = columns;
+            }
+
+            final int styleBase = rowIdx * columns;
+            long lastRunStyle = 0;
+            boolean lastRunInsideCursor = false;
+            boolean lastRunInsideSelection = false;
+            int lastRunStartColumn = -1;
+            int lastRunStartIndex = 0;
+            boolean lastRunFontWidthMismatch = false;
+            int currentCharIndex = 0;
+            float measuredWidthForRun = 0.f;
+
+            for (int column = 0; column < columns && currentCharIndex < charsUsedInLine; ) {
+                final char charAtIndex = line[currentCharIndex];
+                final boolean charIsHighsurrogate = Character.isHighSurrogate(charAtIndex)
+                    && (currentCharIndex + 1 < charsUsedInLine);
+                final int charsForCodePoint = charIsHighsurrogate ? 2 : 1;
+                final int codePoint = charIsHighsurrogate
+                    ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1])
+                    : charAtIndex;
+                final int codePointWcWidth = WcWidth.width(codePoint);
+                if (codePointWcWidth <= 0) {
+                    currentCharIndex += charsForCodePoint;
+                    continue;
+                }
+                final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
+                final boolean insideSelection = column >= selx1 && column <= selx2;
+                final long style = (rowsStyles != null && styleBase + column < rowsStyles.length)
+                    ? rowsStyles[styleBase + column]
+                    : 0L;
+
+                final float measuredCodePointWidth = (codePoint < asciiMeasures.length)
+                    ? asciiMeasures[codePoint]
+                    : mTextPaint.measureText(line, currentCharIndex, charsForCodePoint);
+                final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
+
+                if (style != lastRunStyle || insideCursor != lastRunInsideCursor
+                    || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
+                    if (lastRunStartColumn >= 0) {
+                        final int columnWidthSinceLastRun = column - lastRunStartColumn;
+                        final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                        int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
+                        boolean invertCursorTextColor = lastRunInsideCursor
+                            && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                        drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
+                            lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
+                            cursorColor, cursorShape, lastRunStyle,
+                            reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+                    }
+                    measuredWidthForRun = 0.f;
+                    lastRunStyle = style;
+                    lastRunInsideCursor = insideCursor;
+                    lastRunInsideSelection = insideSelection;
+                    lastRunStartColumn = column;
+                    lastRunStartIndex = currentCharIndex;
+                    lastRunFontWidthMismatch = fontWidthMismatch;
+                }
+                measuredWidthForRun += measuredCodePointWidth;
+                column += codePointWcWidth;
+                currentCharIndex += charsForCodePoint;
+                while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
+                    int step = (Character.isHighSurrogate(line[currentCharIndex]) && currentCharIndex + 1 < charsUsedInLine) ? 2 : 1;
+                    currentCharIndex += step;
+                }
+            }
+
+            if (lastRunStartColumn >= 0) {
+                final int columnWidthSinceLastRun = columns - lastRunStartColumn;
+                final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
+                boolean invertCursorTextColor = lastRunInsideCursor
+                    && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
+                    lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
+                    cursorColor, cursorShape, lastRunStyle,
+                    reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+            }
+        }
+
+        final int[] sMeta = RustBridge.nativeTermGetSixelMeta(handle);
+        if (sMeta != null && sMeta.length >= 7) {
+            final long baseAbsRow = mEmulator.getBaseAbsoluteRow();
+            final float originY = mFontLineSpacingAndAscent - (hasSubRowOffset ? subRowOffsetPx : 0f);
+            final Set<String> activeKeys = new HashSet<>();
+            for (int i = 0; i + 6 < sMeta.length; i += 7) {
+                int imgIdx = i / 7;
+                int widthPx = sMeta[i];
+                int heightPx = sMeta[i + 1];
+                long absRow = (((long) sMeta[i + 2]) << 32) | (sMeta[i + 3] & 0xFFFF_FFFFL);
+                int anchorCol = sMeta[i + 4];
+                int rowSpan = sMeta[i + 5];
+                String key = absRow + ":" + anchorCol + ":" + widthPx + "x" + heightPx;
+                activeKeys.add(key);
+
+                if (widthPx <= 0 || heightPx <= 0) continue;
+                int imgExtRow = (int) (absRow - baseAbsRow);
+                if (imgExtRow + rowSpan <= topRow || imgExtRow >= endRow) continue;
+
+                Bitmap bmp = mRustSixelBitmaps.get(key);
+                if (bmp == null || bmp.isRecycled()) {
+                    int[] px = RustBridge.nativeTermGetSixelPixels(handle, imgIdx);
+                    if (px == null || px.length < widthPx * heightPx) continue;
+                    bmp = Bitmap.createBitmap(px, widthPx, heightPx, Bitmap.Config.ARGB_8888);
+                    mRustSixelBitmaps.put(key, bmp);
+                }
+                float left = anchorCol * mFontWidth;
+                float top = originY + (imgExtRow - topRow) * mFontLineSpacing;
+                float maxAvailW = Math.max(mFontWidth, (columns - anchorCol) * mFontWidth);
+                float scale = (widthPx > maxAvailW) ? (maxAvailW / widthPx) : 1.0f;
+                mImageDestRect.set(left, top, left + widthPx * scale, top + heightPx * scale);
+                canvas.drawBitmap(bmp, null, mImageDestRect, mImagePaint);
+            }
+            for (Iterator<String> it = mRustSixelBitmaps.keySet().iterator(); it.hasNext(); ) {
+                if (!activeKeys.contains(it.next())) {
+                    it.remove();
+                }
+            }
+        } else if (!mRustSixelBitmaps.isEmpty()) {
+            mRustSixelBitmaps.clear();
         }
 
         if (hasSubRowOffset) {

@@ -55,22 +55,26 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo build --release -p debianterm-jni
 
 # Run live host JVM <-> Rust JNI end-to-end verification (Sixel + Tar.xz + RFB + TerminalEmulator + PTY)
-javac -source 1.8 -target 1.8 -cp /opt/android-sdk/android.jar -d parity/java_classes_jni android/RustBridge.java parity/JniBridgeTest.java
-java -cp parity/java_classes_jni:/opt/android-sdk/android.jar JniBridgeTest target/release/libdebianterm_core.so
+javac -source 1.8 -target 1.8 -d parity/java_classes_jni android/RustBridge.java parity/JniBridgeTest.java
+java -cp parity/java_classes_jni JniBridgeTest target/release/libdebianterm_core.so
 
 # Run 50-seed Java vs. Rust A/B differential parity (Phase 1 & Phase 2)
 python3 parity/run_parity_and_bench.py parity --seeds 50
 python3 parity/run_phase2_parity_and_bench.py parity --seeds 50
 
-# Assemble & sign Android Hybrid APK (with Rust-first + automatic Java fallback)
+# Assemble & sign Android Hybrid APK (bundling jniLibs/arm64-v8a/libdebianterm_core.so + automatic Java fallback)
 bash android-app/build-apk.sh
 ```
 
 ## Android Hybrid Integration (`android-app/`)
 
-[`android-app/`](android-app/) contains the complete APK source shell wired via [`RustBridge.java`](android-app/src/com/debianchroot/term/RustBridge.java) and [`RustTerminalEmulator.java`](android-app/src/com/debianchroot/term/RustTerminalEmulator.java):
-- `TerminalSession`, `SixelDecoder`, `TarExtractor`, and `RfbClient` automatically invoke `RustBridge.native*` whenever `libdebianterm_core.so` is present in `jniLibs/<abi>/`, and fall back to Java cleanly otherwise.
-- Cross-compilation of `arm64-v8a` & `armeabi-v7a` `libdebianterm_core.so` + full APK assembly runs via [`.github/workflows/android-ndk.yml`](.github/workflows/android-ndk.yml):
+[`android-app/`](android-app/) contains the complete APK source shell wired end-to-end via [`RustBridge.java`](android-app/src/com/debianchroot/term/RustBridge.java) and [`RustTerminalEmulator.java`](android-app/src/com/debianchroot/term/RustTerminalEmulator.java):
+- **Full Rust-first hot paths + automatic Java fallback:** [`TerminalEmulator.java`](android-app/src/com/termux/terminal/TerminalEmulator.java), [`TerminalRenderer.java`](android-app/src/com/termux/view/TerminalRenderer.java), [`TerminalSearch.java`](android-app/src/com/debianchroot/term/TerminalSearch.java), [`KeyHandler.java`](android-app/src/com/termux/terminal/KeyHandler.java), [`TerminalSession.java`](android-app/src/com/termux/terminal/TerminalSession.java), [`SixelDecoder.java`](android-app/src/com/termux/terminal/SixelDecoder.java), [`TarExtractor.java`](android-app/src/com/debianchroot/term/TarExtractor.java), and [`RfbClient.java`](android-app/src/com/debianchroot/term/RfbClient.java) route automatically through `libdebianterm_core.so` when loaded and fall back seamlessly to Java otherwise.
+- **Verified Android `arm64-v8a` Binary (`minSdkVersion 24` + 16 KB page-aligned):**
+  - Bundled at [`android-app/jniLibs/arm64-v8a/libdebianterm_core.so`](android-app/jniLibs/arm64-v8a/libdebianterm_core.so) (`543K`, `ELF64 AArch64`, `DT_NEEDED=[libdl.so, libc.so]`, `LOAD Align 0x4000`, `44` JNI exports).
+  - Linked with `rust-lld` against official AOSP NDK r27d API-24 stubs + static `libunwind.a` (zero `@LIBC_P+` or `UND _Unwind_*` dependencies).
+  - Verified live on **Galaxy Note 10+** Android ART + Bionic (`app_process64`): `ALL_JNI_BRIDGE_TESTS_PASSED ver=debianterm-core/0.2.0 (safe-rust+pty+jni) tar_entries=137`, and packaged into `android-app/build/DebianTerm-rust-hybrid.apk` (`8.3M`, v2+v3 verified).
+- **CI Multi-ABI Builds (`arm64-v8a` & `armeabi-v7a`):** Also automated in [`.github/workflows/android-ndk.yml`](.github/workflows/android-ndk.yml):
 
 ```bash
 cargo ndk -t arm64-v8a -t armeabi-v7a -o ./android-app/jniLibs build --release -p debianterm-jni

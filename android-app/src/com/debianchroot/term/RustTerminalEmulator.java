@@ -24,6 +24,10 @@ public final class RustTerminalEmulator implements Closeable {
         return RustBridge.nativeTermAppend(requireHandle(), ptyBytes);
     }
 
+    public byte[] append(byte[] ptyBytes, int length) {
+        return RustBridge.nativeTermAppendLen(requireHandle(), ptyBytes, length);
+    }
+
     public void resize(int cols, int rows, int cellWidthPx, int cellHeightPx) {
         RustBridge.nativeTermResize(requireHandle(), cols, rows, cellWidthPx, cellHeightPx);
     }
@@ -122,6 +126,22 @@ public final class RustTerminalEmulator implements Closeable {
 
     public void clearScrollCounter() {
         RustBridge.nativeTermClearScrollCounter(requireHandle());
+    }
+
+    public void setCursorStyle(int style) {
+        RustBridge.nativeTermSetCursorStyle(requireHandle(), style);
+    }
+
+    public void setSixelEnabled(boolean enabled) {
+        RustBridge.nativeTermSetSixelEnabled(requireHandle(), enabled);
+    }
+
+    public void setPalette(int[] colors) {
+        RustBridge.nativeTermSetPalette(requireHandle(), colors);
+    }
+
+    public boolean hasRecentOutputScroll(long windowNs) {
+        return RustBridge.nativeTermHasRecentOutputScroll(requireHandle(), windowNs);
     }
 
     private long requireHandle() {

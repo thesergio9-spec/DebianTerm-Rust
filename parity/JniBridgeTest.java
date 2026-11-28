@@ -19,6 +19,14 @@ public final class JniBridgeTest {
         String soPath = args.length > 0
             ? args[0]
             : "/root/debian-termux-rs/target/release/libdebianterm_core.so";
+        String tarFixturePath = args.length > 1
+            ? args[1]
+            : "/root/debian-termux-rs/parity/fixtures/bench_fixture.tar.xz";
+        String tmpBase = System.getProperty("java.io.tmpdir");
+        if (tmpBase == null || tmpBase.isEmpty() || !new File(tmpBase).isDirectory()) {
+            tmpBase = new File("/data/local/tmp").isDirectory() ? "/data/local/tmp" : "/tmp";
+        }
+        String shellBin = new File("/bin/sh").canExecute() ? "/bin/sh" : "/system/bin/sh";
         require(RustBridge.ensureLoadedFromPath(soPath), "Could not load " + soPath);
 
         // 1. Version & stateless helpers
@@ -37,9 +45,9 @@ public final class JniBridgeTest {
             "nativeDecodeSixel length mismatch");
 
         // 3. Tar.xz extract + deleteRecursivelyNoFollow
-        File tmpExtract = Files.createTempDirectory("dt-jni-tar-").toFile();
+        File tmpExtract = Files.createTempDirectory(new File(tmpBase).toPath(), "dt-jni-tar-").toFile();
         long extracted = RustBridge.nativeExtractTarXz(
-            "/root/debian-termux-rs/parity/fixtures/bench_fixture.tar.xz",
+            tarFixturePath,
             tmpExtract.getAbsolutePath(),
             true
         );
@@ -69,14 +77,30 @@ public final class JniBridgeTest {
         }
         vt.append("\u001b[3;2H\u001bPq\"1;1;8;6#0;2;100;0;0#0~~~\u001b\\\r\n");
 
-        byte[] replies = RustBridge.nativeTermAppend(h, vt.toString().getBytes(StandardCharsets.UTF_8));
-        require(replies != null, "nativeTermAppend replies null");
+        byte[] appendSlice = (vt.toString() + "EXTRA_IGNORED").getBytes(StandardCharsets.UTF_8);
+        byte[] replies = RustBridge.nativeTermAppendLen(h, appendSlice, vt.toString().getBytes(StandardCharsets.UTF_8).length);
+        require(replies != null, "nativeTermAppendLen replies null");
         String replyStr = new String(replies, StandardCharsets.UTF_8);
         require(replyStr.contains("\u001b[?2026;1$y"), "Missing DECRQM reply: " + replyStr);
         require(replyStr.contains("\u001b[?64;"), "Missing DA1 reply: " + replyStr);
 
         int[] st = RustBridge.nativeTermGetState(h);
-        require(st != null && st.length == 13, "Expected 13 state ints");
+        require(st != null && st.length == 15, "Expected 15 state ints");
+        require((st[12] & (1 << 7)) != 0, "Cursor enabled bit 7 should be set");
+        require((st[12] & (1 << 8)) != 0, "Sixel enabled bit 8 should be set");
+        require(st[13] == 18, "Visual rows should be 18, got " + st[13]);
+
+        RustBridge.nativeTermSetCursorStyle(h, 2);
+        RustBridge.nativeTermSetSixelEnabled(h, false);
+        int[] customPal = RustBridge.nativeTermGetPalette(h);
+        customPal[258] = 0xFF123456;
+        RustBridge.nativeTermSetPalette(h, customPal);
+        int[] st2 = RustBridge.nativeTermGetState(h);
+        require(st2[2] == 2, "Cursor style should be 2");
+        require((st2[12] & (1 << 8)) == 0, "Sixel enabled bit 8 should now be cleared");
+        RustBridge.nativeTermSetSixelEnabled(h, true);
+        require(RustBridge.nativeTermGetPalette(h)[258] == 0xFF123456, "Custom palette should persist");
+        RustBridge.nativeTermHasRecentOutputScroll(h, 1_000_000_000L);
         require("JniTitle".equals(RustBridge.nativeTermGetTitle(h)), "Title mismatch");
         require("hello".equals(RustBridge.nativeTermPopClipboard(h)), "Clipboard pop 1 mismatch");
         require(RustBridge.nativeTermPopClipboard(h) == null, "Clipboard pop 2 expected null");
@@ -113,8 +137,8 @@ public final class JniBridgeTest {
         RustBridge.nativeTermClearScrollCounter(h);
         RustBridge.nativeTermSetCursorBlink(h, true, true);
 
-        byte[] pasteOut = RustBridge.nativeTermPaste(h, "pwd");
-        require(pasteOut != null && "pwd".equals(new String(pasteOut, StandardCharsets.UTF_8)), "Paste mismatch");
+        byte[] pasteOut = RustBridge.nativeTermPaste(h, "\u001bpwd\r\n");
+        require(pasteOut != null && "pwd\r".equals(new String(pasteOut, StandardCharsets.UTF_8)), "Paste mismatch");
         byte[] mouseOut = RustBridge.nativeTermSendMouseEvent(h, 0, 2, 3, true);
         require(mouseOut != null && mouseOut.length >= 6, "Mouse out mismatch");
 
@@ -124,9 +148,9 @@ public final class JniBridgeTest {
 
         // 6. POSIX PTY lifecycle via JNI
         int[] pidOut = new int[1];
-        String[] shArgs = new String[] { "/bin/sh", "-c", "echo JNI_PTY_OK; exit 0" };
-        String[] shEnv = new String[] { "PATH=/usr/bin:/bin", "TERM=xterm-256color" };
-        int ptyFd = RustBridge.nativeCreateSubprocess("/bin/sh", "/tmp", shArgs, shEnv, pidOut, 24, 80, 10, 20);
+        String[] shArgs = new String[] { shellBin, "-c", "echo JNI_PTY_OK; exit 0" };
+        String[] shEnv = new String[] { "PATH=/system/bin:/usr/bin:/bin", "TERM=xterm-256color" };
+        int ptyFd = RustBridge.nativeCreateSubprocess(shellBin, tmpBase, shArgs, shEnv, pidOut, 24, 80, 10, 20);
         if (ptyFd >= 0) {
             RustBridge.nativeSetPtyWindowSize(ptyFd, 28, 90, 10, 20);
             int exitCode = RustBridge.nativeWaitFor(pidOut[0]);

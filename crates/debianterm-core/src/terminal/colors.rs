@@ -62,6 +62,8 @@ const fn build_default_scheme() -> [u32; NUM_INDEXED_COLORS] {
 /// Active mutable terminal color palette (`259` ARGB_8888 entries).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalColors {
+    /// Baseline scheme ARGB palette slots restored on `reset()` / `OSC 104`.
+    pub default_colors: [u32; NUM_INDEXED_COLORS],
     /// Current ARGB palette slots (`0..=255` indexed, `256` fg, `257` bg, `258` cursor).
     pub current_colors: [u32; NUM_INDEXED_COLORS],
 }
@@ -76,6 +78,7 @@ impl TerminalColors {
     /// Initializes a color table populated with `DEFAULT_COLORSCHEME_COLORS`.
     pub const fn new() -> Self {
         Self {
+            default_colors: DEFAULT_COLORSCHEME_COLORS,
             current_colors: DEFAULT_COLORSCHEME_COLORS,
         }
     }
@@ -83,13 +86,20 @@ impl TerminalColors {
     /// Resets a single palette index back to its scheme default, ignoring out-of-range indices.
     pub fn reset_index(&mut self, index: usize) {
         if index < NUM_INDEXED_COLORS {
-            self.current_colors[index] = DEFAULT_COLORSCHEME_COLORS[index];
+            self.current_colors[index] = self.default_colors[index];
         }
     }
 
-    /// Resets the entire 259-entry palette to default values.
+    /// Resets the entire 259-entry palette to scheme default values.
     pub fn reset(&mut self) {
-        self.current_colors = DEFAULT_COLORSCHEME_COLORS;
+        self.current_colors = self.default_colors;
+    }
+
+    /// Updates baseline default palette entries and resets active colors from `colors`.
+    pub fn set_default_palette(&mut self, colors: &[u32]) {
+        let count = colors.len().min(NUM_INDEXED_COLORS);
+        self.default_colors[..count].copy_from_slice(&colors[..count]);
+        self.current_colors[..count].copy_from_slice(&colors[..count]);
     }
 
     /// Parses an X11 or hex color specification (`#RGB`, `#RRGGBB`, `#RRRRGGGGBBBB`, `rgb:r/g/b`).

@@ -76,13 +76,16 @@ public final class RustBridge {
     /** Feeds PTY bytes into the terminal emulator and returns any generated response bytes (DA/DSR/etc.). */
     public static native byte[] nativeTermAppend(long handle, byte[] data);
 
+    /** Feeds the first {@code length} bytes of {@code data} into the terminal emulator. */
+    public static native byte[] nativeTermAppendLen(long handle, byte[] data, int length);
+
     /** Resizes an existing native terminal emulator handle. */
     public static native void nativeTermResize(long handle, int cols, int rows, int cellW, int cellH);
 
     /**
-     * Returns 13 packed state ints:
+     * Returns 15 packed state ints:
      * [cursorRow, cursorCol, cursorStyle, isAlt, topRow, maxTopRow, syncActive,
-     *  bellCount, scrollCounter, txRows, baseAbsHi, baseAbsLo, flagsMask].
+     *  bellCount, scrollCounter, txRows, baseAbsHi, baseAbsLo, flagsMask, visualRows, colorsChanged].
      */
     public static native int[] nativeTermGetState(long handle);
 
@@ -156,6 +159,18 @@ public final class RustBridge {
 
     /** Resets unconsumed scroll line delta counter. */
     public static native void nativeTermClearScrollCounter(long handle);
+
+    /** Sets cursor style (0 = block, 1 = underline, 2 = bar). */
+    public static native void nativeTermSetCursorStyle(long handle, int style);
+
+    /** Enables or disables inline DCS Sixel parsing. */
+    public static native void nativeTermSetSixelEnabled(long handle, boolean enabled);
+
+    /** Replaces default + current 259-color scheme palette in the native emulator. */
+    public static native void nativeTermSetPalette(long handle, int[] colors);
+
+    /** Returns whether main buffer scrolled due to output within {@code windowNs} nanoseconds. */
+    public static native boolean nativeTermHasRecentOutputScroll(long handle, long windowNs);
 
     /** Releases native {@code TerminalEmulator} memory for {@code handle}. */
     public static native void nativeTermDestroy(long handle);

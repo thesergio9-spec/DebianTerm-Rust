@@ -1,9 +1,10 @@
 //! Terminal emulator, rendering snapshot, search, viewport, and key/width JNI exports.
 
 use debianterm_core::terminal::key_handler::get_code;
+use debianterm_core::terminal::style::NUM_INDEXED_COLORS;
 use debianterm_core::terminal::{RecordingOutput, TerminalEmulator, TerminalSearch, wcwidth};
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JClass, JString};
+use jni::objects::{JByteArray, JClass, JIntArray, JString};
 use jni::sys::{jboolean, jbyteArray, jdouble, jint, jintArray, jlong, jlongArray, jobjectArray, jstring};
 use std::collections::HashMap;
 use std::ptr;
@@ -52,9 +53,39 @@ pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermAppend(
     handle: jlong,
     data: JByteArray,
 ) -> jbyteArray {
-    let Ok(bytes) = env.convert_byte_array(&data) else {
+    let Ok(len) = env.get_array_length(&data) else {
         return ptr::null_mut();
     };
+    native_term_append_slice(env, handle, &data, len)
+}
+
+#[no_mangle]
+#[allow(non_snake_case)]
+pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermAppendLen(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    data: JByteArray,
+    length: jint,
+) -> jbyteArray {
+    native_term_append_slice(env, handle, &data, length)
+}
+
+fn native_term_append_slice(
+    env: JNIEnv,
+    handle: jlong,
+    data: &JByteArray,
+    length: jint,
+) -> jbyteArray {
+    let Ok(arr_len) = env.get_array_length(data) else {
+        return ptr::null_mut();
+    };
+    let copy_len = length.max(0).min(arr_len) as usize;
+    let mut raw = vec![0i8; copy_len];
+    if copy_len > 0 && env.get_byte_array_region(data, 0, &mut raw).is_err() {
+        return ptr::null_mut();
+    }
+    let bytes: Vec<u8> = raw.into_iter().map(|b| b as u8).collect();
     let reply = {
         let mut map = registry().lock().unwrap_or_else(|e| e.into_inner());
         let Some(emu) = map.get_mut(&handle) else {
@@ -109,7 +140,10 @@ pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermGetState(
             | (i32::from(emu.is_following_output()) << 2)
             | (i32::from(emu.is_auto_scroll_disabled()) << 3)
             | (i32::from(emu.is_cursor_keys_application_mode()) << 4)
-            | (i32::from(emu.is_keypad_application_mode()) << 5);
+            | (i32::from(emu.is_keypad_application_mode()) << 5)
+            | (i32::from(emu.is_mouse_tracking_active()) << 6)
+            | (i32::from(emu.is_cursor_enabled()) << 7)
+            | (i32::from(emu.is_sixel_enabled()) << 8);
         [
             emu.get_cursor_row() as jint,
             emu.get_cursor_col() as jint,
@@ -124,6 +158,8 @@ pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermGetState(
             (base_abs >> 32) as jint,
             (base_abs & 0xFFFF_FFFF) as jint,
             flags,
+            emu.get_visual_rows() as jint,
+            emu.output.colors_changed as jint,
         ]
     };
     let Ok(arr) = env.new_int_array(state.len() as i32) else {
@@ -622,6 +658,76 @@ pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermClearScro
     if let Some(emu) = map.get_mut(&handle) {
         emu.clear_scroll_counter();
     }
+}
+
+#[no_mangle]
+#[allow(non_snake_case)]
+pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermSetCursorStyle(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    style: jint,
+) {
+    let mut map = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(emu) = map.get_mut(&handle) {
+        emu.set_cursor_style(style.max(0) as u32);
+    }
+}
+
+#[no_mangle]
+#[allow(non_snake_case)]
+pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermSetSixelEnabled(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    enabled: jboolean,
+) {
+    let mut map = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(emu) = map.get_mut(&handle) {
+        emu.set_sixel_enabled(enabled != 0);
+    }
+}
+
+#[no_mangle]
+#[allow(non_snake_case)]
+pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermSetPalette(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    colors: JIntArray,
+) {
+    let Ok(len) = env.get_array_length(&colors) else {
+        return;
+    };
+    if len <= 0 {
+        return;
+    }
+    let count = (len as usize).min(NUM_INDEXED_COLORS);
+    let mut raw = vec![0i32; count];
+    if env.get_int_array_region(&colors, 0, &mut raw).is_err() {
+        return;
+    }
+    let u32_palette: Vec<u32> = raw.into_iter().map(|c| c as u32).collect();
+    let mut map = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(emu) = map.get_mut(&handle) {
+        emu.colors.set_default_palette(&u32_palette);
+    }
+}
+
+#[no_mangle]
+#[allow(non_snake_case)]
+pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermHasRecentOutputScroll(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    window_ns: jlong,
+) -> jboolean {
+    let map = registry().lock().unwrap_or_else(|e| e.into_inner());
+    let recent = map
+        .get(&handle)
+        .map(|e| e.has_recent_output_scroll(window_ns.max(0)))
+        .unwrap_or(false);
+    u8::from(recent)
 }
 
 #[no_mangle]
