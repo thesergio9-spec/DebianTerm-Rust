@@ -1,6 +1,8 @@
 # DebianTerm Core (Rust — Phases 1 & 2)
 
-Safe Rust (`#![forbid(unsafe_code)]`) implementation of **DebianTerm**'s terminal emulation, graphics decoding, archive extraction, VNC client, and isolated POSIX PTY engines (Hybrid Option 1 architecture), built alongside the original Android project at `/root/debian-termux`.
+Safe Rust (`#![forbid(unsafe_code)]`) implementation of **DebianTerm**'s terminal emulation, graphics decoding, archive extraction, and isolated POSIX PTY engines (Hybrid Option 1 architecture) — Rust-hybrid edition of [thesergio9-spec/DebianTerm](https://github.com/thesergio9-spec/DebianTerm).
+
+> **Download Hybrid APK (`arm64-v8a` Rust native + automatic Java fallback):** [Latest Release](https://github.com/thesergio9-spec/DebianTerm-Rust/releases/latest)
 
 ## Architecture (Option 1 — Hybrid Core)
 

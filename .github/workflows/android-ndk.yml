@@ -18,7 +18,8 @@ jobs:
 
       - name: Run workspace unit & doc tests
         run: |
-          cargo test --workspace --lib --doc --tests
+          cargo test --workspace --all-targets
+          cargo test --workspace --doc
 
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
@@ -31,7 +32,7 @@ jobs:
 
       - name: Build libdebianterm_core.so for arm64-v8a & armeabi-v7a
         run: |
-          cargo ndk -t arm64-v8a -t armeabi-v7a -o ./android-app/jniLibs build --release -p debianterm-jni
+          cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -o ./android-app/jniLibs build --release -p debianterm-jni
 
       - name: Upload JNI shared libraries
         uses: actions/upload-artifact@v4
