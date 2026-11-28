@@ -1422,7 +1422,7 @@ public final class TerminalView extends View {
             }
             float initialOffsetPx = mUnpinDragAccumulatorPx - unpinThreshold;
             mUnpinDragAccumulatorPx = 0f;
-            applyScrollPixels(maxScrollPx - Math.max(1f, initialOffsetPx), true);
+            applyScrollPixels(maxScrollPx - Math.max(0.2f * lineSpacing, initialOffsetPx), true);
             return;
         }
 
@@ -1450,7 +1450,7 @@ public final class TerminalView extends View {
             return;
         }
         final int lineSpacing = mRenderer.mFontLineSpacing;
-        final int rowsInHistory = mEmulator.getScreen().getActiveTranscriptRows();
+        final int rowsInHistory = mEmulator.getActiveTranscriptRows();
         final int maxTopRow = mEmulator.getMaxTopRow();
         final float minScrollPx = -(float) rowsInHistory * lineSpacing;
         final float maxScrollPx = (float) maxTopRow * lineSpacing;
