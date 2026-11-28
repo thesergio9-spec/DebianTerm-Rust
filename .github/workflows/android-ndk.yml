@@ -80,9 +80,9 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
           set -o pipefail
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-28" "build-tools;34.0.0"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-30" "build-tools;34.0.0"
           export PATH="$SDK_ROOT/build-tools/34.0.0:$PATH"
-          export ANDROID_JAR="$SDK_ROOT/platforms/android-28/android.jar"
+          export ANDROID_JAR="$SDK_ROOT/platforms/android-30/android.jar"
           export D8_JAR="$SDK_ROOT/build-tools/34.0.0/lib/d8.jar"
           bash android-app/build-apk.sh
 
