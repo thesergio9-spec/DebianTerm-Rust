@@ -1,0 +1,15 @@
+[package]
+name = "debianterm-jni"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Thin JNI cdylib bridge exposing debianterm-core to Android Java"
+
+[lib]
+name = "debianterm_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+debianterm-core = { path = "../debianterm-core" }
+debianterm-pty = { path = "../debianterm-pty" }
+jni = "0.21"

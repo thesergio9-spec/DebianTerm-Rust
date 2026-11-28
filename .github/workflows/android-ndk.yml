@@ -1,0 +1,72 @@
+name: Build Android JNI (libdebianterm_core.so) & Hybrid APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  android-ndk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Run workspace unit & doc tests
+        run: |
+          cargo test --workspace --lib --doc --tests
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r26d
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build libdebianterm_core.so for arm64-v8a & armeabi-v7a
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ./android-app/jniLibs build --release -p debianterm-jni
+
+      - name: Upload JNI shared libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: debianterm-core-jniLibs
+          path: android-app/jniLibs/*/libdebianterm_core.so
+
+  hybrid-apk:
+    needs: android-ndk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: debianterm-core-jniLibs
+          path: android-app/jniLibs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Build & sign Hybrid DebianTerm APK
+        run: |
+          yes | sdkmanager "platforms;android-28" "build-tools;34.0.0" >/dev/null
+          export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-28/android.jar"
+          export D8_JAR="$ANDROID_HOME/build-tools/34.0.0/lib/d8.jar"
+          bash android-app/build-apk.sh
+
+      - name: Upload Hybrid APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: debianterm-rust-hybrid-apk
+          path: android-app/build/DebianTerm-rust-hybrid.apk

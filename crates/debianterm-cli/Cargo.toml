@@ -1,0 +1,11 @@
+[package]
+name = "debianterm-cli"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Parity verification and PGO benchmark runner for debianterm-core"
+
+[dependencies]
+debianterm-core = { path = "../debianterm-core" }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+sha2 = "0.10"

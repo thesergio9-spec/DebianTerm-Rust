@@ -1,0 +1,83 @@
+# DebianTerm Core (Rust — Phases 1 & 2)
+
+Safe Rust (`#![forbid(unsafe_code)]`) implementation of **DebianTerm**'s terminal emulation, graphics decoding, archive extraction, VNC client, and isolated POSIX PTY engines (Hybrid Option 1 architecture), built alongside the original Android project at `/root/debian-termux`.
+
+## Architecture (Option 1 — Hybrid Core)
+
+Android UI, Foreground Services, `DocumentsProvider` (SAF), IME/Gboard handling, and `libXlorie` IPC remain in Java while the core engines live in Rust workspaces and expose `libdebianterm_core.so` via [`android/RustBridge.java`](android/RustBridge.java):
+
+- **`crates/debianterm-core`** (`#![forbid(unsafe_code)]`, `#![warn(missing_docs)]`):
+  - **Phase 1 (`sixel`, `tar`, `rfb`)**:
+    - `sixel`: Streaming DEC VT340 / XTerm Sixel decoder (`ARGB_8888`, RGB & VT340 HLS palettes, RLE `.fill()`, `2048x2048` caps).
+    - `tar`: Streaming USTAR / GNU-LongName / POSIX PAX & `.tar.xz` (`lzma-rust2`) extractor with `Path::components` traversal guards and `delete_recursively_no_follow`.
+    - `rfb`: Synchronous RFB 3.3 / 3.7 / 3.8 VNC protocol client (`VNCAuth`, Zlib stream, BGRX→ARGB, `CopyRect`, `ExtendedDesktopSize`).
+  - **Phase 2 (`terminal`, 18 modules, max `381` LOC, `100% <= 400` LOC)**:
+    - `terminal::emulator` (`mod`, `stream`, `emit`, `ops`, `csi`, `dec_csi`, `sgr_osc_dcs`, `viewport`): VT100/XTerm state machine, UTF-8 decoder, SGR 16/256/truecolor, OSC 0/2/4/10/11/12/52, DCS (`DECRQSS`, `XTGETTCAP`, inline Sixel anchoring), and DebianTerm v2.4.2 Anti-Rewind (`DECSET 2026`, erase-settle, `CSI 3 J` scrollback preservation, soft-keyboard viewport pan).
+    - `terminal::buffer`, `buffer_resize`, `row`, `search`: Circular transcript buffer, column-wrapped reflow, flat packed Unicode rows (`usize` bounds, eliminating legacy `i16` & unbounded `while(true)` bugs), and `MAX_SEARCH_MATCHES=2000` scrollback search.
+    - `terminal::wcwidth`, `colors`, `style`, `key_handler`, `byte_queue`: Unicode 15 widths, 259-color scheme, 64-bit `TextStyle`, Android `KeyEvent`/termcap sequences, and `Condvar` ring buffer.
+- **`crates/debianterm-pty`**: Isolated POSIX `/dev/ptmx` subprocess manager (`create_subprocess`, `set_pty_window_size_fd`, `wait_for_pid`, `close_raw_fd`) with documented `// SAFETY:` blocks replacing `JNI.java` / `libtermux.so`.
+- **`crates/debianterm-cli`** (`#![forbid(unsafe_code)]`): Phase 1 (`parity`, `bench`) & Phase 2 (`parity-term`, `bench-term`) differential parity & PGO benchmark CLI.
+- **`crates/debianterm-jni`**: JNI `cdylib` (`target/release/libdebianterm_core.so`) exporting Phase 1 + Phase 2 handle & PTY methods.
+
+## Measured Results vs. Java Baseline (AArch64)
+
+### Phase 1 (Sixel + `.tar.xz` + RFB VNC, `bench --iters 5`)
+
+| Stage | Wall Time (ms) | Speedup vs Java | Peak RSS (MB) |
+| :--- | ---: | ---: | ---: |
+| 1. Legacy Java (Host JVM + `xz-1.9.jar`) | `2110.22 ms` | `1.00x` | `174.99 MB` |
+| 2. Initial Safe Rust (`safe_rust`) | `810.21 ms` | `2.60x` | `34.88 MB` |
+| 3. SoA / SIMD & Zero-Alloc (`soa_simd`) | `778.07 ms` | `2.71x` | `35.00 MB` |
+| 4. LLVM PGO + Fat LTO (`pgo_lto`) | `775.32 ms` | `2.72x` | `35.03 MB` |
+
+### Phase 2 (TerminalEmulator + Buffer + Search + PTY, `bench-term --iters 10`, `6.42 MB` stream + `200` queries)
+
+| Stage | Wall Time (ms) | Speedup vs Java | Peak RSS (MB) |
+| :--- | ---: | ---: | ---: |
+| 1. Legacy Java (`LegacyTerminalHarness`) | `1307.38 ms` | `1.00x` | `129.45 MB` |
+| 2. Initial Safe Rust (`safe_rust`) | `680.38 ms` | `1.92x` | `10.05 MB` |
+| 3. ASCII Bulk Fill + Zero-Alloc Pre-Filter (`soa_simd`) | `395.97 ms` | `3.30x` | `10.06 MB` |
+| 4. LLVM PGO + Fat LTO (`pgo_lto`, 3-run median) | `390.44 ms` | `3.35x` | `11.66 MB` |
+
+- **Peak Memory Reduction (Phase 2):** **11.1× lower peak RSS** (`11.66 MB` vs `129.45 MB`).
+- **A/B Differential Parity:** **50/50** seeds matched (`MAX_ABS_ERROR=0`) across `WCWIDTH`, `KEYHANDLER`, `TERM_STATE`, `TERM_TEXT`, `TERM_STYLES`, `TERM_OUT`, `TERM_SIXEL`, and `TERM_SEARCH`.
+- **Verification:** `49/49` tests (`26` unit/integration/proptest/live-PTY + `23` runnable doctests), `0` Clippy warnings (`-D warnings`), `71.37%` workspace LLVM line coverage (`81.5%`–`99.1%` in core search/emulator paths).
+
+## Quick Commands
+
+```bash
+# Run all workspace tests (including live /dev/ptmx PTY spawn), doctests, and Clippy
+cargo test --workspace --all-targets
+cargo test --workspace --doc
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Build JNI shared library (host aarch64)
+cargo build --release -p debianterm-jni
+
+# Run live host JVM <-> Rust JNI end-to-end verification (Sixel + Tar.xz + RFB + TerminalEmulator + PTY)
+javac -source 1.8 -target 1.8 -cp /opt/android-sdk/android.jar -d parity/java_classes_jni android/RustBridge.java parity/JniBridgeTest.java
+java -cp parity/java_classes_jni:/opt/android-sdk/android.jar JniBridgeTest target/release/libdebianterm_core.so
+
+# Run 50-seed Java vs. Rust A/B differential parity (Phase 1 & Phase 2)
+python3 parity/run_parity_and_bench.py parity --seeds 50
+python3 parity/run_phase2_parity_and_bench.py parity --seeds 50
+
+# Assemble & sign Android Hybrid APK (with Rust-first + automatic Java fallback)
+bash android-app/build-apk.sh
+```
+
+## Android Hybrid Integration (`android-app/`)
+
+[`android-app/`](android-app/) contains the complete APK source shell wired via [`RustBridge.java`](android-app/src/com/debianchroot/term/RustBridge.java) and [`RustTerminalEmulator.java`](android-app/src/com/debianchroot/term/RustTerminalEmulator.java):
+- `TerminalSession`, `SixelDecoder`, `TarExtractor`, and `RfbClient` automatically invoke `RustBridge.native*` whenever `libdebianterm_core.so` is present in `jniLibs/<abi>/`, and fall back to Java cleanly otherwise.
+- Cross-compilation of `arm64-v8a` & `armeabi-v7a` `libdebianterm_core.so` + full APK assembly runs via [`.github/workflows/android-ndk.yml`](.github/workflows/android-ndk.yml):
+
+```bash
+cargo ndk -t arm64-v8a -t armeabi-v7a -o ./android-app/jniLibs build --release -p debianterm-jni
+bash android-app/build-apk.sh
+```
+
+## Reports & Artifacts
+
+- Phase 1 Blueprint & Infographic: [`docs/BLUEPRINT.md`](docs/BLUEPRINT.md) · [`telemetry/migration_infographic.html`](telemetry/migration_infographic.html) · [`telemetry/migration_telemetry.json`](telemetry/migration_telemetry.json)
+- Phase 2 Blueprint & Infographic: [`docs/BLUEPRINT_PHASE2.md`](docs/BLUEPRINT_PHASE2.md) · [`telemetry/phase2_infographic.html`](telemetry/phase2_infographic.html) · [`telemetry/phase2_telemetry.json`](telemetry/phase2_telemetry.json)

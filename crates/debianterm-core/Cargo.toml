@@ -1,0 +1,17 @@
+[package]
+name = "debianterm-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "100% Safe Rust compute, archive, and RFB protocol core for DebianTerm"
+
+[dependencies]
+cipher = "0.4"
+des = "0.8"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
+
+[dev-dependencies]
+proptest = "1"
+sha2 = "0.10"
+tempfile = "3"

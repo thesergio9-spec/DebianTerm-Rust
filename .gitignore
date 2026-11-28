@@ -1,0 +1,12 @@
+target/
+pgo-data/
+pgo-data-p2/
+parity/java_classes/
+parity/java_classes_p2/
+parity/java_classes_jni/
+android-app/build/
+legacy_snapshot/
+legacy_snapshot_phase2/
+**/*.keystore
+**/*.profraw
+**/*.profdata
