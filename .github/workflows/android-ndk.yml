@@ -25,14 +25,18 @@ jobs:
         uses: nttld/setup-ndk@v1
         id: ndk
         with:
-          ndk-version: r26d
+          ndk-version: r27d
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
       - name: Build libdebianterm_core.so for arm64-v8a & armeabi-v7a
+        env:
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
         run: |
           cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -o ./android-app/jniLibs build --release -p debianterm-jni
+          ls -lh android-app/jniLibs/arm64-v8a/libdebianterm_core.so android-app/jniLibs/armeabi-v7a/libdebianterm_core.so
+          readelf -l android-app/jniLibs/arm64-v8a/libdebianterm_core.so | grep -E 'LOAD|0x4000'
 
       - name: Upload JNI shared libraries
         uses: actions/upload-artifact@v4
@@ -56,14 +60,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Build & sign Hybrid DebianTerm APK
         run: |
-          yes | sdkmanager "platforms;android-28" "build-tools;34.0.0" >/dev/null
-          export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-28/android.jar"
-          export D8_JAR="$ANDROID_HOME/build-tools/34.0.0/lib/d8.jar"
+          ls -lh android-app/jniLibs/arm64-v8a/libdebianterm_core.so android-app/jniLibs/armeabi-v7a/libdebianterm_core.so
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            for cand in \
+              "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+              "$SDK_ROOT/cmdline-tools/"*/bin/sdkmanager \
+              "$SDK_ROOT/tools/bin/sdkmanager"; do
+              if [ -x "$cand" ]; then
+                SDKMANAGER="$cand"
+                break
+              fi
+            done
+          fi
+          [ -x "$SDKMANAGER" ] || { echo "ERROR: sdkmanager not found under $SDK_ROOT" >&2; exit 1; }
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-28" "build-tools;34.0.0"
+          export PATH="$SDK_ROOT/build-tools/34.0.0:$PATH"
+          export ANDROID_JAR="$SDK_ROOT/platforms/android-28/android.jar"
+          export D8_JAR="$SDK_ROOT/build-tools/34.0.0/lib/d8.jar"
           bash android-app/build-apk.sh
 
       - name: Upload Hybrid APK

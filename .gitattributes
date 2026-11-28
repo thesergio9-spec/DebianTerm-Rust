@@ -1,0 +1,4 @@
+# Exclude ported Android Java shell, legacy parity harnesses, and HTML reports from GitHub language stats
+android-app/** linguist-vendored
+parity/Legacy*.java linguist-vendored
+telemetry/** linguist-documentation
