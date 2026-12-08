@@ -166,8 +166,11 @@ public class TextSelectionHandleView extends View {
                 terminalView.getLocationInWindow(coords);
                 int x1 = coords[0] + mPointX;
                 int y1 = coords[1] + mPointY;
-                if (mHandle != null)
-                    mHandle.update(x1, y1, getWidth(), getHeight());
+                if (mHandle != null) {
+                    int w = getWidth() > 0 ? getWidth() : -1;
+                    int h = getHeight() > 0 ? getHeight() : -1;
+                    mHandle.update(x1, y1, w, h);
+                }
             } else {
                 show();
             }

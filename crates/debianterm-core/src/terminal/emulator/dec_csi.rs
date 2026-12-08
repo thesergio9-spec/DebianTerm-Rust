@@ -3,8 +3,9 @@
 use super::{
     DECSET_BIT_APPLICATION_CURSOR_KEYS, DECSET_BIT_APPLICATION_KEYPAD, DECSET_BIT_AUTOWRAP,
     DECSET_BIT_BRACKETED_PASTE_MODE, DECSET_BIT_CURSOR_ENABLED, DECSET_BIT_MOUSE_PROTOCOL_SGR,
-    DECSET_BIT_MOUSE_PROTOCOL_URXVT, DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT,
-    DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE, DECSET_BIT_ORIGIN_MODE, DECSET_BIT_REVERSE_VIDEO,
+    DECSET_BIT_MOUSE_PROTOCOL_URXVT, DECSET_BIT_MOUSE_TRACKING_ANY_EVENT,
+    DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT, DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE,
+    DECSET_BIT_ORIGIN_MODE, DECSET_BIT_REVERSE_VIDEO,
     DECSET_BIT_SEND_FOCUS_EVENTS, DECSET_BIT_SHOW_CURSOR, DECSET_BIT_SIXEL_SCROLLING,
     DECSET_BIT_SYNCHRONIZED_OUTPUT, EscState, TerminalEmulator, TerminalOutputSink,
 };
@@ -98,6 +99,12 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
     pub fn do_dec_set_or_reset(&mut self, setting: bool, external_bit: i32) {
         if let Some(bit) = map_dec_bit(external_bit) {
             if setting {
+                if matches!(external_bit, 1000 | 1002 | 1003) {
+                    // Mouse tracking modes are mutually exclusive per XTerm specification.
+                    self.dec_flags &= !(DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE
+                        | DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT
+                        | DECSET_BIT_MOUSE_TRACKING_ANY_EVENT);
+                }
                 self.dec_flags |= bit;
             } else {
                 self.dec_flags &= !bit;
@@ -159,6 +166,7 @@ fn map_dec_bit(external: i32) -> Option<u32> {
         80 => DECSET_BIT_SIXEL_SCROLLING,
         1000 => DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE,
         1002 => DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT,
+        1003 => DECSET_BIT_MOUSE_TRACKING_ANY_EVENT,
         1004 => DECSET_BIT_SEND_FOCUS_EVENTS,
         1006 => DECSET_BIT_MOUSE_PROTOCOL_SGR,
         1015 => DECSET_BIT_MOUSE_PROTOCOL_URXVT,

@@ -183,8 +183,18 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
                 let tm = self.top_margin;
                 let bm = self.bottom_margin;
                 let st = self.style();
+                let full_scroll = tm == 0
+                    && bm == self.rows
+                    && self.left_margin == 0
+                    && self.right_margin == self.columns;
                 for _ in 0..n {
                     self.active_screen_mut().scroll_down_one_line(tm, bm, st);
+                }
+                if full_scroll && n > 0 {
+                    self.scroll_counter = self.scroll_counter.saturating_add(n as i32);
+                    if !self.using_alt_buffer {
+                        self.last_output_scroll_ns = Self::monotonic_ns();
+                    }
                 }
             }
             b'T' => {

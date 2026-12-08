@@ -26,8 +26,13 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
                 self.active_screen_mut().block_copy(lm, tm as i32 + 1, rm - lm, h, lm, tm as i32);
                 self.active_screen_mut().block_set(lm, bm as i32 - 1, rm - lm, 1, ' ' as u32, st);
             }
-            self.scroll_counter += 1;
-            self.last_output_scroll_ns = Self::monotonic_ns();
+            let full_scroll = tm == 0 && bm == self.rows && lm == 0 && rm == cols;
+            if full_scroll {
+                self.scroll_counter = self.scroll_counter.saturating_add(1);
+                if !self.using_alt_buffer {
+                    self.last_output_scroll_ns = Self::monotonic_ns();
+                }
+            }
         } else {
             self.set_cursor_row(new_row);
         }

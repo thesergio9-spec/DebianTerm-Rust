@@ -9,8 +9,9 @@ use crate::terminal::style::{
 use super::{
     DECSET_BIT_APPLICATION_CURSOR_KEYS, DECSET_BIT_APPLICATION_KEYPAD, DECSET_BIT_AUTOWRAP,
     DECSET_BIT_BRACKETED_PASTE_MODE, DECSET_BIT_CURSOR_ENABLED, DECSET_BIT_MOUSE_PROTOCOL_SGR,
-    DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT, DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE,
-    DECSET_BIT_REVERSE_VIDEO, DECSET_BIT_SHOW_CURSOR, TerminalEmulator, TerminalOutputSink,
+    DECSET_BIT_MOUSE_TRACKING_ANY_EVENT, DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT,
+    DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE, DECSET_BIT_REVERSE_VIDEO, DECSET_BIT_SHOW_CURSOR,
+    TerminalEmulator, TerminalOutputSink,
 };
 
 impl<O: TerminalOutputSink> TerminalEmulator<O> {
@@ -93,7 +94,11 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
     pub fn send_mouse_event(&mut self, button: i32, column: i32, row: i32, pressed: bool) {
         let column = column.clamp(1, self.columns.max(1) as i32);
         let row = row.clamp(1, self.rows.max(1) as i32);
-        if button == 32 && !self.is_decset_internal_bit_set(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT) {
+        if button == 32
+            && !self.is_decset_internal_bit_set(
+                DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT | DECSET_BIT_MOUSE_TRACKING_ANY_EVENT,
+            )
+        {
             return;
         }
         if self.is_decset_internal_bit_set(DECSET_BIT_MOUSE_PROTOCOL_SGR) {
@@ -188,10 +193,12 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
         self.is_decset_internal_bit_set(DECSET_BIT_APPLICATION_KEYPAD)
     }
 
-    /// Returns whether mouse tracking (`?1000` or `?1002`) is active.
+    /// Returns whether mouse tracking (`?1000`, `?1002`, or `?1003`) is active.
     pub fn is_mouse_tracking_active(&self) -> bool {
         self.is_decset_internal_bit_set(
-            DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE | DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT,
+            DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE
+                | DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT
+                | DECSET_BIT_MOUSE_TRACKING_ANY_EVENT,
         )
     }
 

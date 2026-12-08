@@ -279,7 +279,7 @@ public final class TerminalRenderer {
             char[] line = rowStr.toCharArray();
             int charsUsedInLine = line.length;
             if (charsUsedInLine == 0) {
-                if (cursorX < 0 && selx1 < 0 && !reverseVideo) {
+                if (cursorX < 0 && selx2 < 0 && !reverseVideo) {
                     continue;
                 }
                 if (blankFallback == null || blankFallback.length != columns) {

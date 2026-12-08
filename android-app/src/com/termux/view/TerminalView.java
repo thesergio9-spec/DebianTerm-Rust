@@ -215,7 +215,14 @@ public final class TerminalView extends View {
                     scrolledWithFinger = true;
                     mStoppedFlingOnDown = false;
                     mConsumeNextSingleTap = false;
-                    if (mEmulator.isMouseTrackingActive() || mEmulator.isAlternateBufferActive()) {
+                    if (isSelectingText()) {
+                        if (!mEmulator.isAlternateBufferActive()) {
+                            mScrolledDuringTouch = true;
+                            applyUserScrollDelta(distanceY);
+                            awakenScrollBars();
+                            invalidate();
+                        }
+                    } else if (mEmulator.isMouseTrackingActive() || mEmulator.isAlternateBufferActive()) {
                         distanceY += mScrollRemainder;
                         int deltaRows = (int) (distanceY / mRenderer.mFontLineSpacing);
                         mScrollRemainder = distanceY - deltaRows * mRenderer.mFontLineSpacing;
@@ -242,7 +249,10 @@ public final class TerminalView extends View {
                 if (mEmulator == null || mRenderer == null || mRenderer.mFontLineSpacing <= 0) return true;
 
                 mScroller.forceFinished(true);
-                mFlingInDiscreteMode = mEmulator.isMouseTrackingActive() || mEmulator.isAlternateBufferActive();
+                if (isSelectingText() && mEmulator.isAlternateBufferActive()) {
+                    return true;
+                }
+                mFlingInDiscreteMode = (!isSelectingText() && mEmulator.isMouseTrackingActive()) || mEmulator.isAlternateBufferActive();
                 mLastScrollerY = 0;
                 if (mFlingMotionEvent != null) {
                     mFlingMotionEvent.recycle();
@@ -509,8 +519,8 @@ public final class TerminalView extends View {
         if (mEmulator == null || mRenderer == null || mRenderer.mFontLineSpacing <= 0) return;
         if (!mScroller.computeScrollOffset()) return;
 
-        boolean currentDiscrete = mEmulator.isMouseTrackingActive() || mEmulator.isAlternateBufferActive();
-        if (currentDiscrete != mFlingInDiscreteMode) {
+        boolean currentDiscrete = (!isSelectingText() && mEmulator.isMouseTrackingActive()) || mEmulator.isAlternateBufferActive();
+        if (currentDiscrete != mFlingInDiscreteMode || (isSelectingText() && mEmulator.isAlternateBufferActive())) {
             mScroller.forceFinished(true);
             return;
         }
@@ -540,7 +550,12 @@ public final class TerminalView extends View {
                     || (dy < 0 && mScrollPixels <= minScrollPx + 0.5f)) {
                     mScroller.forceFinished(true);
                 }
-                if (!awakenScrollBars()) invalidate();
+                if (isSelectingText()) {
+                    awakenScrollBars();
+                    invalidate();
+                } else if (!awakenScrollBars()) {
+                    invalidate();
+                }
             }
         }
 
@@ -687,6 +702,15 @@ public final class TerminalView extends View {
     /** Perform a scroll, either from dragging the screen or by scrolling a mouse wheel. */
     void doScroll(MotionEvent event, int rowsDown) {
         if (rowsDown == 0 || mEmulator == null) return;
+        if (isSelectingText()) {
+            if (mEmulator.isAlternateBufferActive()) return;
+            if (mRenderer != null) {
+                applyUserScrollDelta((float) rowsDown * mRenderer.mFontLineSpacing);
+                awakenScrollBars();
+                invalidate();
+            }
+            return;
+        }
         boolean up = rowsDown < 0;
         if (mEmulator.isMouseTrackingActive()) {
             int amount = Math.abs(rowsDown);
@@ -734,8 +758,6 @@ public final class TerminalView extends View {
 
         if (isSelectingText()) {
             updateFloatingToolbarVisibility(event);
-            mGestureRecognizer.onTouchEvent(event);
-            return true;
         } else if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
                 if (action == MotionEvent.ACTION_DOWN) showContextMenu();
@@ -769,7 +791,8 @@ public final class TerminalView extends View {
             mUnpinDragAccumulatorPx = 0.0f;
             mStoppedFlingOnDown = false;
             mConsumeNextSingleTap = false;
-            if (mScrolledDuringTouch && !mEmulator.isMouseTrackingActive() && !mEmulator.isAlternateBufferActive()) {
+            if (mScrolledDuringTouch && !mEmulator.isAlternateBufferActive()
+                && (isSelectingText() || !mEmulator.isMouseTrackingActive())) {
                 mScroller.forceFinished(true);
                 if (mFollowingOutputOnDown && !mEmulator.isAutoScrollDisabled()) {
                     mEmulator.pinViewportToBottom();
@@ -1372,6 +1395,10 @@ public final class TerminalView extends View {
 
     public int getTopRow() {
         return mTopRow;
+    }
+
+    public float getSubRowOffsetPixels() {
+        return mSubRowOffsetPixels;
     }
 
     public void setTopRow(int topRow) {

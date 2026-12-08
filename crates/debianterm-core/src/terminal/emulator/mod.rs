@@ -36,6 +36,7 @@ pub(crate) const DECSET_BIT_SEND_FOCUS_EVENTS: u32 = 1 << 12;
 pub(crate) const DECSET_BIT_SYNCHRONIZED_OUTPUT: u32 = 1 << 13;
 pub(crate) const DECSET_BIT_SIXEL_SCROLLING: u32 = 1 << 14;
 pub(crate) const DECSET_BIT_INSERT_MODE: u32 = 1 << 15;
+pub(crate) const DECSET_BIT_MOUSE_TRACKING_ANY_EVENT: u32 = 1 << 16;
 
 /// Output sink receiving replies, title updates, bells, and clipboard requests from [`TerminalEmulator`].
 pub trait TerminalOutputSink {

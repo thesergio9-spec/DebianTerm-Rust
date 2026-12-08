@@ -148,3 +148,35 @@ fn test_emulator_decset2026_sixel_csi3j_search_and_viewport() {
     buf.set_char(1, 0, 'Q' as u32, NORMAL);
     assert_eq!(buf.get_selected_text(1, 0, 1, 0, true, false), "Q");
 }
+
+#[test]
+fn decset_mouse_tracking_modes_are_mutually_exclusive() {
+    let mut emu = TerminalEmulator::new(RecordingOutput::default(), 80, 24, 10, 20, Some(200));
+    emu.append(b"\x1b[?1000h");
+    assert!(emu.is_mouse_tracking_active());
+
+    emu.append(b"\x1b[?1002h");
+    assert!(emu.is_mouse_tracking_active());
+
+    emu.append(b"\x1b[?1002l");
+    assert!(!emu.is_mouse_tracking_active());
+
+    emu.append(b"\x1b[?1000h\x1b[?1003h");
+    assert!(emu.is_mouse_tracking_active());
+
+    emu.append(b"\x1b[?1003l");
+    assert!(!emu.is_mouse_tracking_active());
+}
+
+#[test]
+fn csi_su_updates_scroll_counter_only_on_full_screen() {
+    let mut emu = TerminalEmulator::new(RecordingOutput::default(), 80, 24, 10, 20, Some(200));
+    emu.append(b"\x1b[3S");
+    assert_eq!(emu.get_scroll_counter(), 3);
+
+    emu.clear_scroll_counter();
+    assert_eq!(emu.get_scroll_counter(), 0);
+
+    emu.append(b"\x1b[2;10r\x1b[2S");
+    assert_eq!(emu.get_scroll_counter(), 0);
+}
