@@ -497,6 +497,39 @@ public final class DebianTermService extends Service {
         return createDebianCommandSession(isRootMode, chrootPath, scriptPath, installCmd, label, client);
     }
 
+    public TerminalSession createDebianUpgradeSession(
+        boolean isRootMode,
+        String chrootPath,
+        String scriptPath,
+        String upgradeCmd,
+        String label,
+        TerminalSessionClient client
+    ) {
+        if (!isRootMode) {
+            java.io.File rootfs = ProotManager.getRootfsDir(this);
+            java.io.File dpkgDir = new java.io.File(rootfs, "var/lib/dpkg");
+            java.io.File statusFile = new java.io.File(dpkgDir, "status");
+            if (statusFile.isFile() && statusFile.length() > 0L) {
+                // Remove stale PRoot --link2symlink backup symlinks that can trigger EPERM in dpkg
+                //noinspection ResultOfMethodCallIgnored
+                new java.io.File(dpkgDir, "status-old").delete();
+                //noinspection ResultOfMethodCallIgnored
+                new java.io.File(dpkgDir, "available-old").delete();
+            }
+        }
+        String fullCmd = "(\n" + upgradeCmd + "\n)\n"
+            + "UPG_RC=$?\n"
+            + "if [ \"$UPG_RC\" -ne 0 ]; then\n"
+            + "    echo ''\n"
+            + "    echo \"⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.\"\n"
+            + "fi\n"
+            + "exec /bin/bash -l\n";
+        String sessionLabel = (label != null && !label.isEmpty())
+            ? label
+            : ("Actualizar Debian" + (isRootMode ? " (Root)" : " (Sin Root)"));
+        return createDebianCommandSession(isRootMode, chrootPath, scriptPath, fullCmd, sessionLabel, client);
+    }
+
     public TerminalSession createAndroidRootSession(TerminalSessionClient client) {
         String suBin = ChrootManager.resolveWorkingSuPath();
         String shCmd = "exec " + ChrootManager.shellQuote(suBin);

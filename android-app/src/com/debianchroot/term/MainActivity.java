@@ -3046,9 +3046,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (r.rootStatus.rootfsExists && r.hasRoot) {
             boolean hasActiveRoot = !guiMode && mService != null
                 && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT) != null;
+            String rootShort = DebianUpgradeManager.shortDisplayName(r.rootStatus.debianPrettyName);
             mRootPrimaryBtn.setText(guiMode
                 ? "🖥 Iniciar Escritorio (Root)"
-                : (hasActiveRoot ? "↩ Volver a Debian 12 (Root)" : "▶ Entrar a Debian 12 (Root)"));
+                : (hasActiveRoot ? "↩ Volver a " + rootShort + " (Root)" : "▶ Entrar a " + rootShort + " (Root)"));
             mRootPrimaryBtn.setBackground(makePillBg("#D70A53"));
             mRootPrimaryBtn.setEnabled(true);
             mRootSecondaryBtn.setText("Gestionar");
@@ -3067,9 +3068,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (r.prootStatus.rootfsExists) {
             boolean hasActiveProot = !guiMode && mService != null
                 && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT) != null;
+            String prootShort = DebianUpgradeManager.shortDisplayName(r.prootStatus.debianPrettyName);
             mProotPrimaryBtn.setText(guiMode
                 ? "🖥 Iniciar Escritorio (Sin Root)"
-                : (hasActiveProot ? "↩ Volver a Debian 12 (Sin Root)" : "▶ Entrar a Debian 12 (Sin Root)"));
+                : (hasActiveProot ? "↩ Volver a " + prootShort + " (Sin Root)" : "▶ Entrar a " + prootShort + " (Sin Root)"));
             mProotPrimaryBtn.setBackground(makePillBg("#238636"));
             mProotPrimaryBtn.setEnabled(r.prootBinariesReady);
             mProotSecondaryBtn.setVisibility(View.VISIBLE);
@@ -3336,7 +3338,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         rbBookworm.setText("Debian 12 (Recomendada)");
         rbBookworm.setId(View.generateViewId());
         final RadioButton rbTrixie = new RadioButton(this);
-        rbTrixie.setText("Debian 13 (Testing)");
+        rbTrixie.setText("Debian 13 (Trixie)");
         rbTrixie.setId(View.generateViewId());
         releaseGroup.addView(rbBookworm);
         releaseGroup.addView(rbTrixie);
@@ -3372,13 +3374,26 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        final AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Gestión Camino 1 (Con Root)")
             .setView(scroll)
             .setPositiveButton("Instalar / Reinstalar", null)
             .setNeutralButton("Más acciones", null)
             .setNegativeButton("Cerrar", null)
             .create();
+
+        if (mLastReport.rootStatus.rootfsExists && mLastReport.hasRoot) {
+            Button upgradeRootBtn = makeActionButton("⬆ Actualizar Debian (paquetes / versión)", "#1F6FEB", v -> {
+                mSettings.setChrootPath(chrootEdit.getText().toString());
+                mSettings.setEntryScriptPath(scriptEdit.getText().toString());
+                dialog.dismiss();
+                showDebianUpgradeDialog(true);
+            });
+            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            upLp.topMargin = dp(10);
+            content.addView(upgradeRootBtn, 1, upLp);
+        }
 
         dialog.setOnShowListener(dlg -> {
             Button installBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -3435,6 +3450,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 final String fScript = mSettings.getEntryScriptPath();
 
                 String[] opts = {
+                    "⬆ Actualizar Debian (paquetes / versión)",
                     "Guardar rutas y actualizar estado",
                     "Abrir sesión Debian (Root)",
                     "Abrir Shell Android (su)",
@@ -3446,6 +3462,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     .setTitle("Acciones Chroot Root")
                     .setItems(opts, (d2, idx) -> {
                         if (idx == 0) {
+                            dialog.dismiss();
+                            showDebianUpgradeDialog(true);
+                        } else if (idx == 1) {
                             mBgExecutor.execute(() -> {
                                 final SystemRequirements.Report fresh =
                                     SystemRequirements.runCheck(MainActivity.this, mSettings, true);
@@ -3456,13 +3475,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                     statusBox.setText(formatRootCardSummary(fresh));
                                 });
                             });
-                        } else if (idx == 1) {
-                            dialog.dismiss();
-                            openNewRootDebianSession();
                         } else if (idx == 2) {
                             dialog.dismiss();
-                            openNewAndroidRootSession();
+                            openNewRootDebianSession();
                         } else if (idx == 3) {
+                            dialog.dismiss();
+                            openNewAndroidRootSession();
+                        } else if (idx == 4) {
                             mBgExecutor.execute(() -> {
                                 ChrootManager.ExecResult res = ChrootManager.unmountChroot(fChroot, fScript);
                                 ChrootManager.ChrootStatus fresh = ChrootManager.inspectStatus(fChroot, fScript);
@@ -3475,7 +3494,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                         Toast.LENGTH_SHORT).show();
                                 });
                             });
-                        } else if (idx == 4) {
+                        } else if (idx == 5) {
                             mBgExecutor.execute(() -> {
                                 ChrootManager.ExecResult res = ChrootManager.installEntryScript(fChroot, fScript, true);
                                 ChrootManager.ChrootStatus fresh = ChrootManager.inspectStatus(fChroot, fScript);
@@ -3488,7 +3507,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                         Toast.LENGTH_LONG).show();
                                 });
                             });
-                        } else if (idx == 5) {
+                        } else if (idx == 6) {
                             dialog.dismiss();
                             runRootHomeBackupTask(fChroot);
                         }
@@ -3555,6 +3574,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         final AlertDialog dialog = builder.create();
+        if (mLastReport.prootStatus.rootfsExists) {
+            Button upgradeProotBtn = makeActionButton("⬆ Actualizar Debian (paquetes / versión)", "#1F6FEB", v -> {
+                dialog.dismiss();
+                showDebianUpgradeDialog(false);
+            });
+            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            upLp.topMargin = dp(10);
+            content.addView(upgradeProotBtn, 1, upLp);
+        }
         dialog.setOnShowListener(dlg -> {
             Button installBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             installBtn.setOnClickListener(v -> {
@@ -3578,29 +3607,33 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             if (neutralBtn != null) {
                 neutralBtn.setOnClickListener(v -> {
                     String[] opts = {
-                        "Abrir sesión Debian 12 (Sin Root)",
+                        "⬆ Actualizar Debian (paquetes / versión)",
+                        "Abrir sesión Debian (Sin Root)",
                         "Abrir /root en Gestor de Archivos (SAF)",
                         "Respaldo y Restauración (.tar.gz)",
                         "Configurar almacenamiento (setup-storage)",
                         "Regenerar script lanzador PRoot",
-                        "Desinstalar Debian 12 PRoot"
+                        "Desinstalar Debian PRoot"
                     };
                     new AlertDialog.Builder(MainActivity.this)
                         .setTitle("Acciones PRoot")
                         .setItems(opts, (d2, idx) -> {
                             if (idx == 0) {
                                 dialog.dismiss();
-                                openNewProotDebianSession();
+                                showDebianUpgradeDialog(false);
                             } else if (idx == 1) {
                                 dialog.dismiss();
-                                openDocumentsProvider();
+                                openNewProotDebianSession();
                             } else if (idx == 2) {
                                 dialog.dismiss();
-                                showBackupRestoreDialog();
+                                openDocumentsProvider();
                             } else if (idx == 3) {
                                 dialog.dismiss();
-                                runSetupStorageFlow();
+                                showBackupRestoreDialog();
                             } else if (idx == 4) {
+                                dialog.dismiss();
+                                runSetupStorageFlow();
+                            } else if (idx == 5) {
                                 mBgExecutor.execute(() -> {
                                     try {
                                         File rootfs = ProotManager.getRootfsDir(MainActivity.this);
@@ -3616,9 +3649,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                             MainActivity.this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
                                     }
                                 });
-                            } else if (idx == 5) {
+                            } else if (idx == 6) {
                                 new AlertDialog.Builder(MainActivity.this)
-                                    .setTitle("Desinstalar Debian 12 (Sin Root)")
+                                    .setTitle("Desinstalar Debian (Sin Root)")
                                     .setMessage("Se borrarán los archivos del entorno PRoot interno. No afecta ningún chroot con root.")
                                     .setPositiveButton("Desinstalar", (d3, w3) -> {
                                         dialog.dismiss();
@@ -3631,7 +3664,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                                 renderDashboardReport(fresh);
                                                 updateChrootStatusBadges(fresh);
                                                 Toast.makeText(MainActivity.this,
-                                                    "Entorno Debian 12 PRoot desinstalado.", Toast.LENGTH_SHORT).show();
+                                                    "Entorno Debian PRoot desinstalado.", Toast.LENGTH_SHORT).show();
                                             });
                                         });
                                     })
@@ -3644,6 +3677,285 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             }
         });
         dialog.show();
+    }
+
+    private void showDebianUpgradeDialog(final boolean isRootMode) {
+        final String chrootPath = mSettings.getChrootPath();
+        final long fallbackFree = Math.max(0L, mLastReport.freeStorageMb * 1024L * 1024L);
+        Toast.makeText(this, "Analizando entorno Debian...", Toast.LENGTH_SHORT).show();
+
+        mBgExecutor.execute(() -> {
+            long freeBytes = DebianUpgradeManager.queryFreeStorageBytes(
+                isRootMode ? new File("/data") : ProotManager.getRootfsDir(MainActivity.this));
+            if (freeBytes <= 0L) freeBytes = fallbackFree;
+            final DebianUpgradeManager.UpgradeState state = isRootMode
+                ? DebianUpgradeManager.inspectRootState(chrootPath, freeBytes)
+                : DebianUpgradeManager.inspectProotState(ProotManager.getRootfsDir(MainActivity.this), freeBytes);
+
+            runOnUiThread(() -> {
+                if (!state.rootfsExists) {
+                    Toast.makeText(MainActivity.this,
+                        isRootMode
+                            ? "No se detectó instalación Debian en " + chrootPath
+                            : "No se detectó instalación Debian PRoot.",
+                        Toast.LENGTH_LONG).show();
+                    return;
+                }
+                presentDebianUpgradeWizard(isRootMode, state);
+            });
+        });
+    }
+
+    private void presentDebianUpgradeWizard(
+        final boolean isRootMode,
+        final DebianUpgradeManager.UpgradeState state
+    ) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        TextView statusBox = new TextView(this);
+        statusBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        statusBox.setTypeface(Typeface.MONOSPACE);
+        statusBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+        statusBox.setBackgroundColor(Color.parseColor("#161B22"));
+        statusBox.setTextColor(Color.parseColor("#C9D1D9"));
+        StringBuilder sb = new StringBuilder();
+        sb.append("Entorno:   ").append(isRootMode ? "Camino 1 • Con Root (Chroot)" : "Camino 2 • Sin Root (PRoot)").append('\n');
+        sb.append("Versión:   ").append(state.prettyName.isEmpty() ? "Debian" : state.prettyName).append('\n');
+        sb.append("Espacio:   ").append(state.freeStorageBytes > 0L
+            ? BackupManager.formatByteSize(state.freeStorageBytes) + " libres"
+            : "Desconocido").append('\n');
+        sb.append("policy-rc: ").append(state.hasPolicyRcD
+            ? "Ya existe"
+            : "Temporal automático (bloquea daemons)").append('\n');
+        sb.append("Repos 3ro: ");
+        if (state.thirdPartyRepoFiles.isEmpty()) {
+            sb.append("Ninguno en sources.list.d");
+        } else {
+            sb.append(TextUtils.join(", ", state.thirdPartyRepoFiles));
+        }
+        statusBox.setText(sb.toString());
+        content.addView(statusBox);
+
+        TextView modeLbl = new TextView(this);
+        modeLbl.setText("Tipo de actualización:");
+        modeLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        modeLbl.setPadding(0, dp(12), 0, dp(4));
+        content.addView(modeLbl);
+
+        final RadioGroup modeGroup = new RadioGroup(this);
+        modeGroup.setOrientation(LinearLayout.VERTICAL);
+
+        final RadioButton rbPackages = new RadioButton(this);
+        rbPackages.setId(View.generateViewId());
+        rbPackages.setText("Actualizar paquetes (apt full-upgrade)\nMantiene "
+            + DebianUpgradeManager.codenameDisplayLabel(state.currentCodename) + " sin cambiar de rama.");
+        rbPackages.setPadding(0, dp(4), 0, dp(8));
+        rbPackages.setChecked(true);
+        modeGroup.addView(rbPackages);
+
+        final RadioButton rbRelease;
+        if (state.canUpgradeRelease()) {
+            rbRelease = new RadioButton(this);
+            rbRelease.setId(View.generateViewId());
+            rbRelease.setText("Subir a " + DebianUpgradeManager.codenameDisplayLabel(state.targetCodename)
+                + " (oficial en 2 fases)\nActualiza sources.list con respaldo de /etc/apt y rollback si falla apt update.");
+            rbRelease.setPadding(0, dp(4), 0, dp(6));
+            modeGroup.addView(rbRelease);
+        } else {
+            rbRelease = null;
+            TextView latestNote = new TextView(this);
+            latestNote.setText("✓ Ya estás en "
+                + DebianUpgradeManager.codenameDisplayLabel(state.currentCodename)
+                + " (rama estable más reciente soportada).");
+            latestNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            latestNote.setTextColor(Color.parseColor("#3FB950"));
+            latestNote.setPadding(0, dp(4), 0, dp(6));
+            content.addView(latestNote);
+        }
+        content.addView(modeGroup);
+
+        final LinearLayout safetyBox = new LinearLayout(this);
+        safetyBox.setOrientation(LinearLayout.VERTICAL);
+        safetyBox.setPadding(0, dp(6), 0, 0);
+
+        final CheckBox cbBackup = new CheckBox(this);
+        cbBackup.setText(isRootMode
+            ? "Respaldar /root (.tar.gz) antes de actualizar"
+            : "Crear respaldo completo PRoot (.tar.gz) antes de actualizar");
+        cbBackup.setChecked(true);
+        safetyBox.addView(cbBackup);
+
+        final CheckBox cbDisableRepos = new CheckBox(this);
+        cbDisableRepos.setText("Pausar repos de terceros (sources.list.d) durante el salto");
+        cbDisableRepos.setChecked(!state.thirdPartyRepoFiles.isEmpty());
+        cbDisableRepos.setVisibility(state.thirdPartyRepoFiles.isEmpty() ? View.GONE : View.VISIBLE);
+        safetyBox.addView(cbDisableRepos);
+
+        TextView safetyHint = new TextView(this);
+        safetyHint.setText("Conserva tus archivos de configuración (--force-confold), inyecta policy-rc.d temporal y abre una pestaña en vivo con el progreso.");
+        safetyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        safetyHint.setTextColor(Color.parseColor("#8B949E"));
+        safetyHint.setPadding(0, dp(6), 0, 0);
+        safetyBox.addView(safetyHint);
+
+        content.addView(safetyBox);
+
+        final Runnable refreshVisibility = () -> {
+            boolean isRelease = rbRelease != null && rbRelease.isChecked();
+            cbBackup.setVisibility(isRelease ? View.VISIBLE : View.GONE);
+            cbDisableRepos.setVisibility(isRelease && !state.thirdPartyRepoFiles.isEmpty() ? View.VISIBLE : View.GONE);
+        };
+        modeGroup.setOnCheckedChangeListener((g, id) -> refreshVisibility.run());
+        refreshVisibility.run();
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+
+        new AlertDialog.Builder(this)
+            .setTitle("⬆ Actualizar Debian")
+            .setView(scroll)
+            .setPositiveButton("Iniciar actualización", (d, w) -> {
+                final boolean isRelease = rbRelease != null && rbRelease.isChecked();
+                final boolean doBackup = isRelease && cbBackup.isChecked();
+                final boolean disableThirdParty = isRelease && cbDisableRepos.isChecked();
+
+                if (isRelease && !state.hasEnoughSpaceForRelease()) {
+                    new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Espacio libre bajo")
+                        .setMessage("Se recomiendan al menos 2 GB libres para subir a "
+                            + DebianUpgradeManager.codenameDisplayLabel(state.targetCodename)
+                            + " (disponibles: " + BackupManager.formatByteSize(state.freeStorageBytes)
+                            + ").\n\n¿Continuar de todas formas?")
+                        .setPositiveButton("Continuar", (d2, w2) ->
+                            proceedWithDebianUpgrade(isRootMode, state, true, doBackup, disableThirdParty))
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+                } else {
+                    proceedWithDebianUpgrade(isRootMode, state, isRelease, doBackup, disableThirdParty);
+                }
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private void proceedWithDebianUpgrade(
+        final boolean isRootMode,
+        final DebianUpgradeManager.UpgradeState state,
+        final boolean isReleaseUpgrade,
+        final boolean doBackupFirst,
+        final boolean disableThirdPartyRepos
+    ) {
+        final String upgradeCmd = isReleaseUpgrade
+            ? DebianUpgradeManager.generateReleaseUpgradeCommand(
+                state.currentCodename, state.targetCodename, disableThirdPartyRepos)
+            : DebianUpgradeManager.generatePackageUpgradeCommand();
+        final String sessionLabel = isReleaseUpgrade
+            ? ("Subir a " + DebianUpgradeManager.shortDisplayName(state.targetCodename)
+                + (isRootMode ? " (Root)" : " (PRoot)"))
+            : ("Actualizar paquetes" + (isRootMode ? " (Root)" : " (PRoot)"));
+
+        if (!doBackupFirst) {
+            startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel);
+            return;
+        }
+
+        final File outDir = BackupManager.getDefaultBackupDir(this);
+        final File outFile = new File(outDir, BackupManager.buildArchiveFilename(
+            isRootMode ? "root-pre-upgrade-home" : "proot-pre-upgrade"));
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        final TextView msgTv = new TextView(this);
+        msgTv.setText("Creando respaldo previo en:\n" + outFile.getAbsolutePath());
+        msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        layout.addView(msgTv);
+
+        layout.addView(new ProgressBar(this));
+
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AlertDialog progDlg = new AlertDialog.Builder(this)
+            .setTitle("Respaldo previo de seguridad...")
+            .setView(layout)
+            .setCancelable(false)
+            .setNegativeButton("Cancelar", null)
+            .create();
+
+        progDlg.setOnShowListener(d -> progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            cancelled.set(true);
+            msgTv.setText("Cancelando respaldo...");
+            progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        }));
+        progDlg.show();
+
+        final byte[] metaBytes = mSettings.exportMetadataBytes();
+        final String chrootPath = mSettings.getChrootPath();
+        mBgExecutor.execute(() -> {
+            final BackupManager.BackupResult res;
+            if (isRootMode) {
+                res = BackupManager.backupRootHome(chrootPath, outFile);
+            } else {
+                res = BackupManager.createTarGz(
+                    ProotManager.getRootfsDir(MainActivity.this),
+                    outFile,
+                    BackupManager.META_ENTRY_NAME,
+                    metaBytes,
+                    BackupManager.SKIP_ROOTFS_TOP_DIRS,
+                    cancelled,
+                    (entries, bytes, entry) -> runOnUiThread(() -> msgTv.setText(
+                        "Entradas: " + entries + " (" + BackupManager.formatByteSize(bytes) + ")\n" + entry))
+                );
+            }
+            runOnUiThread(() -> {
+                if (progDlg.isShowing()) progDlg.dismiss();
+                if (cancelled.get()) {
+                    Toast.makeText(MainActivity.this,
+                        "Actualización cancelada (sin cambios en Debian).", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (!res.success) {
+                    new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Error en respaldo previo")
+                        .setMessage("No se pudo crear el respaldo de seguridad:\n" + res.message
+                            + "\n\nNo se modificó Debian.")
+                        .setPositiveButton("Entendido", null)
+                        .show();
+                    return;
+                }
+                Toast.makeText(MainActivity.this,
+                    "✓ Respaldo guardado (" + BackupManager.formatByteSize(res.archiveBytes) + "). Iniciando actualización...",
+                    Toast.LENGTH_LONG).show();
+                startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel);
+            });
+        });
+    }
+
+    private void startDebianUpgradeInTerminal(
+        boolean isRootMode,
+        String upgradeCmd,
+        String sessionLabel
+    ) {
+        if (mService == null) {
+            Toast.makeText(this, "Servicio de terminal iniciando, inténtalo de nuevo.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showTerminalView();
+        TerminalSession session = mService.createDebianUpgradeSession(
+            isRootMode,
+            mSettings.getChrootPath(),
+            mSettings.getEntryScriptPath(),
+            upgradeCmd,
+            sessionLabel,
+            this
+        );
+        switchToSession(session);
+        mPendingDesktopInstallRefresh = true;
+        ChrootManager.invalidateStatusCache();
+        refreshDrawerSessions();
+        updateDashboardResumeBar();
     }
 
     private void startInstallWithProgress(
