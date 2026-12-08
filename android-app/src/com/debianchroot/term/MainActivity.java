@@ -83,6 +83,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -307,6 +308,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     private TextView mRootCardSummary;
     private Button mRootPrimaryBtn;
     private Button mRootSecondaryBtn;
+    private Button mRootContainersBtn;
 
     private TextView mProotCardBadge;
     private TextView mProotCardSummary;
@@ -1138,6 +1140,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         secLp1.setMargins(dp(8), 0, 0, 0);
         rootBtnRow.addView(mRootSecondaryBtn, secLp1);
         rootCard.addView(rootBtnRow);
+
+        mRootContainersBtn = makeActionButton("📦 Contenedores Root (crear / clonar espacios)", "#1F6FEB", v -> showRootContainersDialog());
+        LinearLayout.LayoutParams cntBtnLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cntBtnLp.setMargins(0, dp(8), 0, 0);
+        rootCard.addView(mRootContainersBtn, cntBtnLp);
+
         container.addView(rootCard);
 
         // 6. Card 4: Camino 2 — Sin Root (PRoot Integrado)
@@ -2018,14 +2027,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     }
 
     private void openNewRootDebianSession() {
+        openNewRootContainerSession(mSettings.getActiveRootContainer());
+    }
+
+    private void openNewRootContainerSession(RootContainerManager.ContainerSpec spec) {
         if (mService == null) return;
+        RootContainerManager.ContainerSpec target = (spec != null) ? spec : mSettings.getActiveRootContainer();
         mSettings.setInstallMode(TerminalSettings.MODE_ROOT);
         showTerminalView();
-        TerminalSession session = mService.createDebianSession(
-            mSettings.getChrootPath(),
-            mSettings.getEntryScriptPath(),
-            this
-        );
+        TerminalSession session = mService.createRootContainerSession(target, this);
         requestNotificationsPermissionIfNeeded(false);
         switchToSession(session);
         refreshDrawerSessions();
@@ -2128,10 +2138,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             return;
         }
         showTerminalView();
+        RootContainerManager.ContainerSpec activeRoot = mSettings.getActiveRootContainer();
         TerminalSession session = mService.createDesktopInstallSession(
             isRootMode,
-            mSettings.getChrootPath(),
-            mSettings.getEntryScriptPath(),
+            activeRoot.rootfsPath,
+            activeRoot.entryScriptPath,
             desktopId,
             this
         );
@@ -2180,10 +2191,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         updateTouchToggleButton(true);
 
         int[] res = resolveConfiguredDesktopSize();
+        RootContainerManager.ContainerSpec activeRoot = mSettings.getActiveRootContainer();
         TerminalSession deskSession = mService.createDesktopVncSession(
             isRootMode,
-            mSettings.getChrootPath(),
-            mSettings.getEntryScriptPath(),
+            activeRoot.rootfsPath,
+            activeRoot.entryScriptPath,
             mSettings.getDesktopEnv(),
             res[0],
             res[1],
@@ -2266,9 +2278,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (mService == null) return;
         mSettings.setInstallMode(isRootMode ? TerminalSettings.MODE_ROOT : TerminalSettings.MODE_PROOT);
         DesktopManager.DesktopStatus ds = mLastReport.desktopStatus;
+        RootContainerManager.ContainerSpec activeRoot = mSettings.getActiveRootContainer();
         if (ds == null || !ds.builtInX11Available) {
             TerminalSession deskSession = mService.createDesktopX11Session(
-                isRootMode, mSettings.getChrootPath(), mSettings.getEntryScriptPath(),
+                isRootMode, activeRoot.rootfsPath, activeRoot.entryScriptPath,
                 mSettings.getDesktopEnv(), ds, this);
             requestNotificationsPermissionIfNeeded(false);
             switchToSession(deskSession);
@@ -2302,8 +2315,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         TerminalSession deskSession = mService.createDesktopX11Session(
             isRootMode,
-            mSettings.getChrootPath(),
-            mSettings.getEntryScriptPath(),
+            activeRoot.rootfsPath,
+            activeRoot.entryScriptPath,
             mSettings.getDesktopEnv(),
             ds,
             this
@@ -3043,10 +3056,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         SystemRequirements.Report r = mLastReport;
         boolean guiMode = TerminalSettings.UI_MODE_GUI.equals(mSettings.getLaunchUiMode());
 
+        RootContainerManager.ContainerSpec activeRoot = mSettings.getActiveRootContainer();
         if (r.rootStatus.rootfsExists && r.hasRoot) {
             boolean hasActiveRoot = !guiMode && mService != null
                 && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT) != null;
-            String rootShort = DebianUpgradeManager.shortDisplayName(r.rootStatus.debianPrettyName);
+            String rootShort = activeRoot.isDefaultLegacy
+                ? DebianUpgradeManager.shortDisplayName(r.rootStatus.debianPrettyName)
+                : activeRoot.name;
             mRootPrimaryBtn.setText(guiMode
                 ? "🖥 Iniciar Escritorio (Root)"
                 : (hasActiveRoot ? "↩ Volver a " + rootShort + " (Root)" : "▶ Entrar a " + rootShort + " (Root)"));
@@ -3063,6 +3079,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             mRootPrimaryBtn.setBackground(makePillBg("#30363D"));
             mRootPrimaryBtn.setEnabled(true);
             mRootSecondaryBtn.setText("Rutas / Info");
+        }
+        if (mRootContainersBtn != null) {
+            int count = mSettings.getAllRootContainers().size();
+            mRootContainersBtn.setText(count > 1
+                ? ("📦 Contenedores Root (" + count + " espacios)")
+                : "📦 Contenedores Root (múltiples espacios)");
+            mRootContainersBtn.setBackground(makePillBg(r.hasRoot ? "#1F6FEB" : "#21262D"));
         }
 
         if (r.prootStatus.rootfsExists) {
@@ -3159,15 +3182,26 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private String formatRootCardSummary(SystemRequirements.Report r) {
         ChrootManager.ChrootStatus s = r.rootStatus;
+        RootContainerManager.ContainerSpec active = mSettings.getActiveRootContainer();
+        int totalContainers = mSettings.getAllRootContainers().size();
         StringBuilder sb = new StringBuilder();
         sb.append("Root:     ").append(s.hasRoot ? "OK (" + s.suPath + ")" : "No detectado — usa Sin Root o concede Magisk/KSU").append('\n');
-        sb.append("Ruta:     ").append(mSettings.getChrootPath()).append('\n');
+        if (!active.isDefaultLegacy) {
+            sb.append("Activo:   ").append(active.name).append(" [").append(active.getStorageBadge()).append("]\n");
+            sb.append(active.isImageContainer() ? "Imagen:   " : "Ruta:     ")
+                .append(active.isImageContainer() ? active.imagePath : active.rootfsPath).append('\n');
+        } else {
+            sb.append("Ruta:     ").append(active.rootfsPath).append('\n');
+            if (totalContainers > 1) {
+                sb.append("Espacios: ").append(totalContainers).append(" contenedores (activo: Sistema principal)\n");
+            }
+        }
         sb.append("Estado:   ").append(s.rootfsExists ? s.debianPrettyName : "No instalado");
         if (!s.rootfsSizeSummary.isEmpty()) {
             sb.append(" (").append(s.rootfsSizeSummary).append(")");
         }
         sb.append('\n');
-        sb.append("Script:   ").append(s.entryScriptExists ? "OK (" + mSettings.getEntryScriptPath() + ")" : "Se creará al instalar").append('\n');
+        sb.append("Script:   ").append(s.entryScriptExists ? "OK (" + active.entryScriptPath + ")" : "Se creará al instalar").append('\n');
         sb.append("Montajes: ").append(s.activeMounts.isEmpty() ? "0 activos" : s.activeMounts.size() + " activos");
         return sb.toString();
     }
@@ -3270,8 +3304,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             Toast.makeText(this, "El dispositivo no cumple los requisitos mínimos base.", Toast.LENGTH_LONG).show();
             return;
         }
-        confirmStorageAndStartInstall(true, TerminalSettings.DEFAULT_DEBIAN_RELEASE,
-            mSettings.getChrootPath(), mSettings.getEntryScriptPath());
+        RootContainerManager.ContainerSpec activeRoot = mSettings.getActiveRootContainer();
+        if (!activeRoot.isDefaultLegacy) {
+            startContainerInstallWithProgress(activeRoot, null);
+        } else {
+            confirmStorageAndStartInstall(true, TerminalSettings.DEFAULT_DEBIAN_RELEASE,
+                mSettings.getChrootPath(), mSettings.getEntryScriptPath());
+        }
     }
 
     private void onProotPrimaryClicked() {
@@ -3382,6 +3421,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             .setNegativeButton("Cerrar", null)
             .create();
 
+        Button containersQuickBtn = makeActionButton("📦 Gestor de Contenedores Root (múltiples espacios)", "#238636", v -> {
+            dialog.dismiss();
+            showRootContainersDialog();
+        });
+        LinearLayout.LayoutParams cntQLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cntQLp.topMargin = dp(10);
+        content.addView(containersQuickBtn, 1, cntQLp);
+
         if (mLastReport.rootStatus.rootfsExists && mLastReport.hasRoot) {
             Button upgradeRootBtn = makeActionButton("⬆ Actualizar Debian (paquetes / versión)", "#1F6FEB", v -> {
                 mSettings.setChrootPath(chrootEdit.getText().toString());
@@ -3391,8 +3439,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             });
             LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            upLp.topMargin = dp(10);
-            content.addView(upgradeRootBtn, 1, upLp);
+            upLp.topMargin = dp(8);
+            content.addView(upgradeRootBtn, 2, upLp);
         }
 
         dialog.setOnShowListener(dlg -> {
@@ -3517,6 +3565,816 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         });
 
         dialog.show();
+    }
+
+    // -------------------------------------------------------------------------
+    // Root Multi-Container Manager UI (DIR + Namespaces & Sparse .img ext4)
+    // -------------------------------------------------------------------------
+
+    private void showRootContainersDialog() {
+        LinearLayout rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setPadding(dp(14), dp(12), dp(14), dp(8));
+
+        TextView introTv = new TextView(this);
+        introTv.setText("Crea múltiples espacios Debian aislados con Namespaces Linux (PID/UTS/IPC/Mount) en directorio nativo o empaquetados en archivo .img ext4 sparse. Tu sistema principal nunca se modifica.");
+        introTv.setTextColor(Color.parseColor("#8B949E"));
+        introTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        introTv.setPadding(0, 0, 0, dp(10));
+        rootLayout.addView(introTv);
+
+        if (!mLastReport.hasRoot) {
+            TextView noRootBanner = new TextView(this);
+            noRootBanner.setText("⚠ Acceso root no detectado todavía. Concede permisos en Magisk / KernelSU para crear, clonar o abrir contenedores.");
+            noRootBanner.setTextColor(Color.parseColor("#D29922"));
+            noRootBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            noRootBanner.setBackground(makeRoundedBg("#161B22", "#9E6A03", 6));
+            noRootBanner.setPadding(dp(10), dp(8), dp(10), dp(8));
+            LinearLayout.LayoutParams nbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            nbLp.bottomMargin = dp(10);
+            rootLayout.addView(noRootBanner, nbLp);
+        }
+
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setPadding(0, 0, 0, dp(10));
+
+        final LinearLayout listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        final Runnable[] refreshHolder = new Runnable[1];
+
+        Button newBtn = makeActionButton("+ Nuevo contenedor", "#238636", v -> {
+            if (!mLastReport.hasRoot) {
+                Toast.makeText(this, "Se requiere acceso root (Magisk / KernelSU) para crear contenedores.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            showCreateContainerDialog(() -> {
+                if (refreshHolder[0] != null) refreshHolder[0].run();
+            });
+        });
+        Button refreshBtn = makeActionButton("↻ Actualizar", "#21262D", v -> {
+            if (refreshHolder[0] != null) refreshHolder[0].run();
+        });
+        toolbar.addView(newBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams refLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        refLp.leftMargin = dp(8);
+        toolbar.addView(refreshBtn, refLp);
+        rootLayout.addView(toolbar);
+
+        rootLayout.addView(listContainer);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(rootLayout);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("📦 Contenedores Root")
+            .setView(scroll)
+            .setNegativeButton("Cerrar", null)
+            .create();
+        dlgRef[0] = dialog;
+
+        refreshHolder[0] = () -> {
+            listContainer.removeAllViews();
+            TextView loadingTv = new TextView(this);
+            loadingTv.setText("Inspeccionando contenedores...");
+            loadingTv.setTextColor(Color.parseColor("#8B949E"));
+            loadingTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            loadingTv.setPadding(dp(4), dp(8), dp(4), dp(8));
+            listContainer.addView(loadingTv);
+
+            final List<RootContainerManager.ContainerSpec> allSpecs = mSettings.getAllRootContainers();
+            final String activeId = mSettings.getActiveRootContainerId();
+
+            mBgExecutor.execute(() -> {
+                final Map<String, RootContainerManager.ContainerRuntimeStatus> statusMap = mLastReport.hasRoot
+                    ? RootContainerManager.inspectAllContainers(allSpecs)
+                    : Collections.emptyMap();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    listContainer.removeAllViews();
+                    for (RootContainerManager.ContainerSpec spec : allSpecs) {
+                        RootContainerManager.ContainerRuntimeStatus st = statusMap.get(spec.id);
+                        if (st == null) {
+                            st = new RootContainerManager.ContainerRuntimeStatus(spec.id);
+                            if (spec.isDefaultLegacy && mLastReport != null && mLastReport.rootStatus != null) {
+                                st.exists = mLastReport.rootStatus.rootfsExists;
+                                st.debianPrettyName = mLastReport.rootStatus.debianPrettyName;
+                                st.sizeSummary = mLastReport.rootStatus.rootfsSizeSummary;
+                                st.activeMountsCount = mLastReport.rootStatus.activeMounts.size();
+                                st.rootfsMounted = !mLastReport.rootStatus.activeMounts.isEmpty();
+                                st.entryScriptExists = mLastReport.rootStatus.entryScriptExists;
+                            }
+                        }
+                        boolean isActive = spec.id.equals(activeId);
+                        View card = buildContainerCardView(spec, st, isActive, dlgRef[0], refreshHolder[0]);
+                        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        cLp.bottomMargin = dp(10);
+                        listContainer.addView(card, cLp);
+                    }
+                });
+            });
+        };
+
+        dialog.show();
+        refreshHolder[0].run();
+    }
+
+    private View buildContainerCardView(
+        final RootContainerManager.ContainerSpec spec,
+        final RootContainerManager.ContainerRuntimeStatus st,
+        final boolean isActive,
+        final AlertDialog parentDialog,
+        final Runnable onRefresh
+    ) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(makeRoundedBg("#161B22", isActive ? "#1F6FEB" : "#30363D", 10));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView nameTv = new TextView(this);
+        nameTv.setText((isActive ? "★ " : "") + spec.name);
+        nameTv.setTextColor(Color.parseColor("#E6EDF3"));
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        String badgeColor = spec.isImageContainer()
+            ? "#8957E5"
+            : (spec.isDefaultLegacy ? "#30363D" : "#238636");
+        TextView badgeTv = makeStatusBadge(spec.getStorageBadge(), badgeColor);
+        header.addView(badgeTv);
+        card.addView(header);
+
+        TextView infoTv = new TextView(this);
+        infoTv.setTypeface(Typeface.MONOSPACE);
+        infoTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        infoTv.setTextColor(Color.parseColor("#C9D1D9"));
+        infoTv.setBackgroundColor(Color.parseColor("#0D1117"));
+        infoTv.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        String stateStr;
+        if (!mLastReport.hasRoot) {
+            stateStr = "Pendiente de permiso root";
+        } else if (!st.exists) {
+            stateStr = "✕ Sin instalar";
+        } else if (st.rootfsMounted || st.activeSessionsCount > 0) {
+            stateStr = "● Montado" + (st.activeSessionsCount > 0 ? " (" + st.activeSessionsCount + " ses.)" : "");
+        } else {
+            stateStr = "○ Listo (detenido)";
+        }
+
+        String sysStr = !st.debianPrettyName.isEmpty()
+            ? st.debianPrettyName
+            : (st.exists ? DebianUpgradeManager.codenameDisplayLabel(spec.release) : "—");
+        String locStr = spec.isImageContainer() ? spec.imagePath : spec.rootfsPath;
+        String sizePart = !st.sizeSummary.isEmpty()
+            ? (" (" + st.sizeSummary + ")")
+            : (spec.isImageContainer() ? (" (" + RootContainerManager.formatSizeMb(spec.imageSizeMb) + " sparse)") : "");
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("ID:      ").append(spec.id).append("  •  ").append(stateStr).append('\n');
+        sb.append("Sistema: ").append(sysStr).append('\n');
+        sb.append(spec.isImageContainer() ? "Imagen:  " : "Ruta:    ").append(locStr).append(sizePart);
+        if (!st.loopDevice.isEmpty()) {
+            sb.append('\n').append("Loop:    ").append(st.loopDevice);
+        }
+        if (st.activeMountsCount > 0) {
+            sb.append('\n').append("Montajes: ").append(st.activeMountsCount).append(" activos");
+        }
+        infoTv.setText(sb.toString());
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.topMargin = dp(8);
+        card.addView(infoTv, infoLp);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(8);
+
+        Button openBtn;
+        if (st.exists || !mLastReport.hasRoot) {
+            openBtn = makeActionButton("▶ Abrir", "#D70A53", v -> {
+                if (!mLastReport.hasRoot) {
+                    Toast.makeText(this, "Concede permisos root (Magisk / KernelSU) primero.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
+                openNewRootContainerSession(spec);
+            });
+        } else {
+            openBtn = makeActionButton("⬇ Instalar Debian", "#238636", v ->
+                startContainerInstallWithProgress(spec, onRefresh));
+        }
+
+        Button actionsBtn = makeActionButton("⚙ Acciones", "#21262D", v ->
+            showContainerActionsDialog(spec, st, isActive, parentDialog, onRefresh));
+
+        btnRow.addView(openBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actLp.leftMargin = dp(8);
+        btnRow.addView(actionsBtn, actLp);
+        card.addView(btnRow, rowLp);
+        return card;
+    }
+
+    private void showContainerActionsDialog(
+        final RootContainerManager.ContainerSpec spec,
+        final RootContainerManager.ContainerRuntimeStatus st,
+        final boolean isActive,
+        final AlertDialog parentDialog,
+        final Runnable onRefresh
+    ) {
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+
+        if (mLastReport.hasRoot && st.exists) {
+            labels.add("▶ Abrir terminal en '" + spec.name + "'");
+            actions.add(() -> {
+                if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
+                openNewRootContainerSession(spec);
+            });
+        }
+
+        if (!isActive) {
+            labels.add("★ Usar como contenedor activo en Camino 1");
+            actions.add(() -> {
+                mSettings.setActiveRootContainerId(spec.id);
+                ChrootManager.invalidateStatusCache();
+                runRequirementsCheckAsync(false, true);
+                if (onRefresh != null) onRefresh.run();
+                Toast.makeText(this, "Contenedor activo: " + spec.name, Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        if (mLastReport.hasRoot && st.exists) {
+            labels.add("⬆ Actualizar Debian (paquetes / versión)");
+            actions.add(() -> {
+                if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
+                showDebianUpgradeDialog(true, spec);
+            });
+
+            labels.add("📋 Clonar contenedor (a DIR o .img)");
+            actions.add(() -> showCloneContainerDialog(spec, onRefresh));
+        }
+
+        if (mLastReport.hasRoot && spec.isImageContainer() && st.exists) {
+            labels.add("📐 Ampliar imagen .img (" + RootContainerManager.formatSizeMb(spec.imageSizeMb) + ")");
+            actions.add(() -> showResizeContainerDialog(spec, onRefresh));
+        }
+
+        if (mLastReport.hasRoot && (st.rootfsMounted || st.activeMountsCount > 0)) {
+            labels.add("⏹ Desmontar / Detener contenedor");
+            actions.add(() -> runContainerOpWithProgress(
+                "Desmontando '" + spec.name + "'...",
+                () -> RootContainerManager.unmountContainer(spec),
+                res -> {
+                    Toast.makeText(this,
+                        res.isOk() ? "Contenedor desmontado." : "Error: " + (res.stderr.isEmpty() ? res.stdout : res.stderr),
+                        Toast.LENGTH_LONG).show();
+                    runRequirementsCheckAsync(false, true);
+                    if (onRefresh != null) onRefresh.run();
+                }
+            ));
+        }
+
+        if (mLastReport.hasRoot && !spec.isDefaultLegacy && st.exists) {
+            labels.add("↻ Regenerar lanzador (enter.sh)");
+            actions.add(() -> runContainerOpWithProgress(
+                "Actualizando script de arranque...",
+                () -> RootContainerManager.installContainerEntryScript(spec),
+                res -> {
+                    Toast.makeText(this,
+                        res.isOk() ? "Lanzador actualizado." : "Error: " + res.stderr,
+                        Toast.LENGTH_LONG).show();
+                    if (onRefresh != null) onRefresh.run();
+                }
+            ));
+        }
+
+        if (mLastReport.hasRoot && !spec.isDefaultLegacy) {
+            labels.add(st.exists ? "⬇ Reinstalar Debian desde cero" : "⬇ Instalar Debian ahora");
+            actions.add(() -> {
+                if (st.exists) {
+                    new AlertDialog.Builder(this)
+                        .setTitle("Reinstalar '" + spec.name + "'")
+                        .setMessage("Esto sobrescribirá el contenido actual de '" + spec.name + "'.\n\n¿Continuar?")
+                        .setPositiveButton("Sí, reinstalar", (d, w) -> startContainerInstallWithProgress(spec, onRefresh))
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+                } else {
+                    startContainerInstallWithProgress(spec, onRefresh);
+                }
+            });
+
+            labels.add("🗑 Eliminar contenedor");
+            actions.add(() -> confirmDeleteContainer(spec, onRefresh));
+        }
+
+        if (labels.isEmpty()) {
+            Toast.makeText(this, "No hay acciones disponibles sin acceso root.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+            .setTitle(spec.name + " [" + spec.getStorageBadge() + "]")
+            .setItems(labels.toArray(new String[0]), (d, idx) -> actions.get(idx).run())
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private void showCreateContainerDialog(final Runnable onCreated) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        TextView nameLbl = new TextView(this);
+        nameLbl.setText("Nombre del contenedor:");
+        nameLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(nameLbl);
+
+        final EditText nameEdit = new EditText(this);
+        nameEdit.setSingleLine(true);
+        nameEdit.setHint("Ej: Debian 13 Lab, Pruebas Docker...");
+        content.addView(nameEdit);
+
+        final TextView previewTv = new TextView(this);
+        previewTv.setTypeface(Typeface.MONOSPACE);
+        previewTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        previewTv.setTextColor(Color.parseColor("#79C0FF"));
+        previewTv.setPadding(0, dp(4), 0, dp(10));
+        content.addView(previewTv);
+
+        TextView relLbl = new TextView(this);
+        relLbl.setText("Versión Debian:");
+        relLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(relLbl);
+
+        final RadioGroup relGroup = new RadioGroup(this);
+        relGroup.setOrientation(LinearLayout.HORIZONTAL);
+        final RadioButton rb12 = new RadioButton(this);
+        rb12.setId(View.generateViewId());
+        rb12.setText("Debian 12 (Bookworm)");
+        final RadioButton rb13 = new RadioButton(this);
+        rb13.setId(View.generateViewId());
+        rb13.setText("Debian 13 (Trixie)");
+        relGroup.addView(rb12);
+        relGroup.addView(rb13);
+        rb13.setChecked(true);
+        content.addView(relGroup);
+
+        TextView fmtLbl = new TextView(this);
+        fmtLbl.setText("Formato de almacenamiento:");
+        fmtLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        fmtLbl.setPadding(0, dp(10), 0, dp(4));
+        content.addView(fmtLbl);
+
+        final RadioGroup fmtGroup = new RadioGroup(this);
+        fmtGroup.setOrientation(LinearLayout.VERTICAL);
+        final RadioButton rbImg = new RadioButton(this);
+        rbImg.setId(View.generateViewId());
+        rbImg.setText("Imagen empaquetada .img (ext4 sparse)\n1 archivo portable, fácil de clonar/borrar; solo ocupa el espacio real usado.");
+        rbImg.setPadding(0, dp(4), 0, dp(6));
+        final RadioButton rbDir = new RadioButton(this);
+        rbDir.setId(View.generateViewId());
+        rbDir.setText("Directorio nativo aislado (Namespaces)\nTamaño dinámico sin límite fijo y máximo rendimiento.");
+        rbDir.setPadding(0, dp(4), 0, dp(6));
+        fmtGroup.addView(rbImg);
+        fmtGroup.addView(rbDir);
+        rbImg.setChecked(true);
+        content.addView(fmtGroup);
+
+        final LinearLayout sizeBox = new LinearLayout(this);
+        sizeBox.setOrientation(LinearLayout.VERTICAL);
+        sizeBox.setPadding(0, dp(6), 0, dp(6));
+
+        TextView sizeLbl = new TextView(this);
+        sizeLbl.setText("Capacidad máxima de la imagen .img (asignación sparse):");
+        sizeLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        sizeBox.addView(sizeLbl);
+
+        final RadioGroup sizeGroup = new RadioGroup(this);
+        sizeGroup.setOrientation(LinearLayout.HORIZONTAL);
+        final int[] presetMbs = RootContainerManager.IMAGE_SIZE_PRESETS_MB;
+        final RadioButton[] sizeBtns = new RadioButton[presetMbs.length];
+        for (int i = 0; i < presetMbs.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(RootContainerManager.formatSizeMb(presetMbs[i]));
+            sizeBtns[i] = rb;
+            sizeGroup.addView(rb);
+            if (presetMbs[i] == RootContainerManager.DEFAULT_IMAGE_SIZE_MB) {
+                rb.setChecked(true);
+            }
+        }
+        sizeBox.addView(sizeGroup);
+        content.addView(sizeBox);
+
+        final Switch nsSwitch = new Switch(this);
+        nsSwitch.setText("Aislamiento con Namespaces Linux (PID / UTS / IPC / Mount)");
+        nsSwitch.setChecked(true);
+        nsSwitch.setPadding(0, dp(8), 0, dp(4));
+        content.addView(nsSwitch);
+
+        final Switch activeSwitch = new Switch(this);
+        activeSwitch.setText("Activar como contenedor principal en Camino 1");
+        activeSwitch.setChecked(false);
+        activeSwitch.setPadding(0, dp(4), 0, dp(4));
+        content.addView(activeSwitch);
+
+        final List<RootContainerManager.ContainerSpec> existing = mSettings.getAllRootContainers();
+        final Runnable updatePreview = () -> {
+            String raw = nameEdit.getText().toString().trim();
+            String id = RootContainerManager.ensureUniqueId(raw.isEmpty() ? "debian-lab" : raw, existing);
+            boolean isImg = rbImg.isChecked();
+            sizeBox.setVisibility(isImg ? View.VISIBLE : View.GONE);
+            String target = isImg
+                ? (RootContainerManager.BASE_CONTAINERS_DIR + "/" + id + ".img")
+                : (RootContainerManager.BASE_CONTAINERS_DIR + "/" + id + "/rootfs");
+            previewTv.setText("ID: " + id + "  →  " + target);
+        };
+        nameEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { updatePreview.run(); }
+        });
+        fmtGroup.setOnCheckedChangeListener((g, id) -> updatePreview.run());
+        updatePreview.run();
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+
+        new AlertDialog.Builder(this)
+            .setTitle("+ Nuevo Contenedor Root")
+            .setView(scroll)
+            .setPositiveButton("Crear e instalar", (d, w) -> {
+                String displayName = nameEdit.getText().toString().trim();
+                if (displayName.isEmpty()) {
+                    displayName = rb13.isChecked() ? "Debian 13 Lab" : "Debian 12 Lab";
+                }
+                String uniqueId = RootContainerManager.ensureUniqueId(displayName, mSettings.getAllRootContainers());
+                String release = rb13.isChecked() ? "trixie" : "bookworm";
+                String type = rbImg.isChecked() ? RootContainerManager.TYPE_IMG : RootContainerManager.TYPE_DIR;
+                int sizeMb = RootContainerManager.DEFAULT_IMAGE_SIZE_MB;
+                for (int i = 0; i < sizeBtns.length; i++) {
+                    if (sizeBtns[i].isChecked()) {
+                        sizeMb = presetMbs[i];
+                        break;
+                    }
+                }
+                RootContainerManager.ContainerSpec spec = RootContainerManager.ContainerSpec.createManaged(
+                    uniqueId, displayName, type, release, sizeMb, nsSwitch.isChecked());
+                mSettings.upsertCustomRootContainer(spec);
+                if (activeSwitch.isChecked()) {
+                    mSettings.setActiveRootContainerId(spec.id);
+                }
+                startContainerInstallWithProgress(spec, onCreated);
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private void startContainerInstallWithProgress(
+        final RootContainerManager.ContainerSpec spec,
+        final Runnable onCompleted
+    ) {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        final TextView stageTv = new TextView(this);
+        stageTv.setText("Preparando contenedor '" + spec.name + "' (" + spec.getStorageBadge() + ")...");
+        stageTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        stageTv.setTypeface(Typeface.DEFAULT_BOLD);
+        layout.addView(stageTv);
+
+        final ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pbLp.setMargins(0, dp(10), 0, dp(10));
+        layout.addView(progressBar, pbLp);
+
+        final ScrollView logScroll = new ScrollView(this);
+        final TextView logTv = new TextView(this);
+        logTv.setTypeface(Typeface.MONOSPACE);
+        logTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        logTv.setBackgroundColor(Color.parseColor("#0D1117"));
+        logTv.setTextColor(Color.parseColor("#C9D1D9"));
+        logTv.setPadding(dp(8), dp(8), dp(8), dp(8));
+        logScroll.addView(logTv);
+        layout.addView(logScroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(190)));
+
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+            .setTitle("Instalando " + spec.name + " • Debian " + spec.release)
+            .setView(layout)
+            .setCancelable(false)
+            .setNegativeButton("Cancelar", null)
+            .create();
+
+        dlg.setOnShowListener(d -> {
+            final Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
+            btn.setOnClickListener(v -> {
+                cancelled.set(true);
+                stageTv.setText("Cancelando...");
+                btn.setEnabled(false);
+            });
+        });
+        dlg.show();
+
+        mBgExecutor.execute(() -> {
+            ChrootInstaller.ProgressListener listener = new ChrootInstaller.ProgressListener() {
+                @Override
+                public void onProgress(int percent, String stage) {
+                    runOnUiThread(() -> {
+                        progressBar.setProgress(percent);
+                        stageTv.setText(percent + "% — " + stage);
+                    });
+                }
+
+                @Override
+                public void onLog(String line) {
+                    runOnUiThread(() -> {
+                        logTv.append(line + "\n");
+                        logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+                    });
+                }
+            };
+
+            final ChrootInstaller.InstallResult res = ChrootInstaller.installRootContainer(
+                MainActivity.this, spec, cancelled, listener);
+            final SystemRequirements.Report fresh = SystemRequirements.runCheck(MainActivity.this, mSettings, true);
+            runOnUiThread(() -> {
+                mLastReport = fresh;
+                renderDashboardReport(fresh);
+                updateChrootStatusBadges(fresh);
+                if (onCompleted != null) onCompleted.run();
+
+                Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
+                btn.setEnabled(true);
+                if (res.success) {
+                    stageTv.setText("100% — ¡Contenedor '" + spec.name + "' listo!");
+                    btn.setText("▶ Abrir " + spec.name);
+                    btn.setOnClickListener(v -> {
+                        dlg.dismiss();
+                        openNewRootContainerSession(spec);
+                    });
+                } else {
+                    stageTv.setText("Error / Cancelado: " + res.message);
+                    btn.setText("Cerrar");
+                    btn.setOnClickListener(v -> dlg.dismiss());
+                }
+            });
+        });
+    }
+
+    private void showCloneContainerDialog(
+        final RootContainerManager.ContainerSpec src,
+        final Runnable onCloned
+    ) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(14), dp(18), dp(10));
+
+        TextView descTv = new TextView(this);
+        descTv.setText("Clonar '" + src.name + "' (" + src.getStorageBadge()
+            + ") a un nuevo contenedor aislado. Puedes conservar el formato o empaquetarlo en .img ext4 sparse.");
+        descTv.setTextColor(Color.parseColor("#8B949E"));
+        descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        descTv.setPadding(0, 0, 0, dp(10));
+        content.addView(descTv);
+
+        final EditText nameEdit = new EditText(this);
+        nameEdit.setSingleLine(true);
+        nameEdit.setText(src.name + " Copia");
+        content.addView(nameEdit);
+
+        final RadioGroup fmtGroup = new RadioGroup(this);
+        fmtGroup.setOrientation(LinearLayout.VERTICAL);
+        final RadioButton rbImg = new RadioButton(this);
+        rbImg.setId(View.generateViewId());
+        rbImg.setText("Clonar como imagen .img (ext4 sparse portable)");
+        final RadioButton rbDir = new RadioButton(this);
+        rbDir.setId(View.generateViewId());
+        rbDir.setText("Clonar como directorio nativo aislado (DIR + NS)");
+        fmtGroup.addView(rbImg);
+        fmtGroup.addView(rbDir);
+        rbImg.setChecked(true);
+        content.addView(fmtGroup);
+
+        final LinearLayout sizeBox = new LinearLayout(this);
+        sizeBox.setOrientation(LinearLayout.VERTICAL);
+        TextView sizeLbl = new TextView(this);
+        sizeLbl.setText("Capacidad máxima .img destino:");
+        sizeLbl.setPadding(0, dp(8), 0, dp(2));
+        sizeBox.addView(sizeLbl);
+        final RadioGroup sizeGroup = new RadioGroup(this);
+        sizeGroup.setOrientation(LinearLayout.HORIZONTAL);
+        final int[] presets = RootContainerManager.IMAGE_SIZE_PRESETS_MB;
+        final RadioButton[] sizeBtns = new RadioButton[presets.length];
+        int preferredSize = Math.max(RootContainerManager.DEFAULT_IMAGE_SIZE_MB, src.imageSizeMb);
+        boolean anyChecked = false;
+        for (int i = 0; i < presets.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(RootContainerManager.formatSizeMb(presets[i]));
+            sizeBtns[i] = rb;
+            sizeGroup.addView(rb);
+            if (!anyChecked && presets[i] >= preferredSize) {
+                rb.setChecked(true);
+                anyChecked = true;
+            }
+        }
+        if (!anyChecked && sizeBtns.length > 0) sizeBtns[sizeBtns.length - 1].setChecked(true);
+        sizeBox.addView(sizeGroup);
+        content.addView(sizeBox);
+
+        fmtGroup.setOnCheckedChangeListener((g, id) ->
+            sizeBox.setVisibility(rbImg.isChecked() ? View.VISIBLE : View.GONE));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+
+        new AlertDialog.Builder(this)
+            .setTitle("📋 Clonar contenedor")
+            .setView(scroll)
+            .setPositiveButton("Clonar ahora", (d, w) -> {
+                String dstName = nameEdit.getText().toString().trim();
+                if (dstName.isEmpty()) dstName = src.name + " Copia";
+                String uniqueId = RootContainerManager.ensureUniqueId(dstName, mSettings.getAllRootContainers());
+                String dstType = rbImg.isChecked() ? RootContainerManager.TYPE_IMG : RootContainerManager.TYPE_DIR;
+                int dstSizeMb = RootContainerManager.DEFAULT_IMAGE_SIZE_MB;
+                for (int i = 0; i < sizeBtns.length; i++) {
+                    if (sizeBtns[i].isChecked()) {
+                        dstSizeMb = presets[i];
+                        break;
+                    }
+                }
+                final RootContainerManager.ContainerSpec dst = RootContainerManager.ContainerSpec.createManaged(
+                    uniqueId, dstName, dstType, src.release, dstSizeMb, true);
+
+                runContainerOpWithProgress(
+                    "Clonando '" + src.name + "' → '" + dst.name + "' (" + dst.getStorageBadge() + ")...",
+                    () -> RootContainerManager.cloneContainer(src, dst),
+                    res -> {
+                        if (res.isOk()) {
+                            mSettings.upsertCustomRootContainer(dst);
+                            Toast.makeText(this, "✓ Contenedor '" + dst.name + "' clonado correctamente.", Toast.LENGTH_LONG).show();
+                            runRequirementsCheckAsync(false, true);
+                            if (onCloned != null) onCloned.run();
+                        } else {
+                            new AlertDialog.Builder(this)
+                                .setTitle("Error al clonar")
+                                .setMessage(res.stderr.isEmpty() ? res.stdout : res.stderr)
+                                .setPositiveButton("Entendido", null)
+                                .show();
+                        }
+                    }
+                );
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private void showResizeContainerDialog(
+        final RootContainerManager.ContainerSpec spec,
+        final Runnable onResized
+    ) {
+        final List<Integer> options = new ArrayList<>();
+        int[] candidates = { spec.imageSizeMb + 4096, 8192, 16384, 32768, 65536 };
+        for (int mb : candidates) {
+            int clamped = RootContainerManager.clampImageSizeMb(mb);
+            if (clamped > spec.imageSizeMb && !options.contains(clamped)) {
+                options.add(clamped);
+            }
+        }
+        Collections.sort(options);
+        if (options.isEmpty()) {
+            Toast.makeText(this, "La imagen ya alcanzó el tamaño máximo soportado.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[options.size()];
+        for (int i = 0; i < options.size(); i++) {
+            labels[i] = "Ampliar a " + RootContainerManager.formatSizeMb(options.get(i)) + " (sparse ext4)";
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("📐 Ampliar '" + spec.name + "' (actual: " + RootContainerManager.formatSizeMb(spec.imageSizeMb) + ")")
+            .setItems(labels, (d, idx) -> {
+                final int newMb = options.get(idx);
+                runContainerOpWithProgress(
+                    "Ampliando imagen .img a " + RootContainerManager.formatSizeMb(newMb) + " (e2fsck + resize2fs)...",
+                    () -> RootContainerManager.resizeImageContainer(spec, newMb),
+                    res -> {
+                        if (res.isOk()) {
+                            mSettings.upsertCustomRootContainer(spec.withImageSizeMb(newMb));
+                            Toast.makeText(this, "✓ Imagen ampliada a " + RootContainerManager.formatSizeMb(newMb), Toast.LENGTH_LONG).show();
+                            runRequirementsCheckAsync(false, true);
+                            if (onResized != null) onResized.run();
+                        } else {
+                            new AlertDialog.Builder(this)
+                                .setTitle("Error al ampliar imagen")
+                                .setMessage(res.stderr.isEmpty() ? res.stdout : res.stderr)
+                                .setPositiveButton("Entendido", null)
+                                .show();
+                        }
+                    }
+                );
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private void confirmDeleteContainer(
+        final RootContainerManager.ContainerSpec spec,
+        final Runnable onDeleted
+    ) {
+        if (spec.isDefaultLegacy) {
+            Toast.makeText(this, "El sistema principal /data/local/debian está protegido.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String targetDesc = spec.isImageContainer()
+            ? (spec.imagePath + "\n" + spec.getContainerBaseDir())
+            : spec.getContainerBaseDir();
+        new AlertDialog.Builder(this)
+            .setTitle("🗑 Eliminar contenedor '" + spec.name + "'")
+            .setMessage("Se desmontará y eliminará definitivamente:\n" + targetDesc
+                + "\n\nTu sistema principal (/data/local/debian) y tu /sdcard NO se verán afectados.")
+            .setPositiveButton("Eliminar definitivamente", (d, w) -> runContainerOpWithProgress(
+                "Desmontando y eliminando '" + spec.name + "'...",
+                () -> RootContainerManager.deleteContainer(spec),
+                res -> {
+                    if (res.isOk()) {
+                        mSettings.removeCustomRootContainer(spec.id);
+                        Toast.makeText(this, "✓ Contenedor '" + spec.name + "' eliminado.", Toast.LENGTH_SHORT).show();
+                        runRequirementsCheckAsync(false, true);
+                        if (onDeleted != null) onDeleted.run();
+                    } else {
+                        new AlertDialog.Builder(this)
+                            .setTitle("No se pudo eliminar")
+                            .setMessage(res.stderr.isEmpty() ? res.stdout : res.stderr)
+                            .setPositiveButton("Entendido", null)
+                            .show();
+                    }
+                }
+            ))
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private interface RootContainerTask {
+        ChrootManager.ExecResult run();
+    }
+
+    private interface RootContainerCallback {
+        void onComplete(ChrootManager.ExecResult result);
+    }
+
+    private void runContainerOpWithProgress(
+        final String message,
+        final RootContainerTask task,
+        final RootContainerCallback callback
+    ) {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(18), dp(14), dp(18), dp(14));
+
+        TextView msgTv = new TextView(this);
+        msgTv.setText(message);
+        msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        msgTv.setPadding(0, 0, 0, dp(10));
+        layout.addView(msgTv);
+        layout.addView(new ProgressBar(this));
+
+        final AlertDialog progDlg = new AlertDialog.Builder(this)
+            .setTitle("Contenedores Root")
+            .setView(layout)
+            .setCancelable(false)
+            .create();
+        progDlg.show();
+
+        mBgExecutor.execute(() -> {
+            final ChrootManager.ExecResult res = task.run();
+            runOnUiThread(() -> {
+                if (progDlg.isShowing()) progDlg.dismiss();
+                if (!isFinishing() && !isDestroyed() && callback != null) {
+                    callback.onComplete(res);
+                }
+            });
+        });
     }
 
     private void showProotManageDialog() {
@@ -3679,12 +4537,32 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         dialog.show();
     }
 
+
     private void showDebianUpgradeDialog(final boolean isRootMode) {
-        final String chrootPath = mSettings.getChrootPath();
+        showDebianUpgradeDialog(isRootMode, isRootMode ? mSettings.getActiveRootContainer() : null);
+    }
+
+    private void showDebianUpgradeDialog(
+        final boolean isRootMode,
+        final RootContainerManager.ContainerSpec rootContainer
+    ) {
+        final RootContainerManager.ContainerSpec targetSpec = isRootMode
+            ? (rootContainer != null ? rootContainer : mSettings.getActiveRootContainer())
+            : null;
+        final String chrootPath = targetSpec != null ? targetSpec.rootfsPath : mSettings.getChrootPath();
         final long fallbackFree = Math.max(0L, mLastReport.freeStorageMb * 1024L * 1024L);
         Toast.makeText(this, "Analizando entorno Debian...", Toast.LENGTH_SHORT).show();
 
         mBgExecutor.execute(() -> {
+            if (isRootMode && targetSpec != null && targetSpec.isImageContainer()) {
+                ChrootManager.ExecResult mntRes = RootContainerManager.ensureContainerMounted(targetSpec);
+                if (!mntRes.isOk()) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "No se pudo montar la imagen .img: " + (mntRes.stderr.isEmpty() ? mntRes.stdout : mntRes.stderr),
+                        Toast.LENGTH_LONG).show());
+                    return;
+                }
+            }
             long freeBytes = DebianUpgradeManager.queryFreeStorageBytes(
                 isRootMode ? new File("/data") : ProotManager.getRootfsDir(MainActivity.this));
             if (freeBytes <= 0L) freeBytes = fallbackFree;
@@ -3701,13 +4579,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         Toast.LENGTH_LONG).show();
                     return;
                 }
-                presentDebianUpgradeWizard(isRootMode, state);
+                presentDebianUpgradeWizard(isRootMode, targetSpec, state);
             });
         });
     }
 
     private void presentDebianUpgradeWizard(
         final boolean isRootMode,
+        final RootContainerManager.ContainerSpec rootContainer,
         final DebianUpgradeManager.UpgradeState state
     ) {
         LinearLayout content = new LinearLayout(this);
@@ -3720,8 +4599,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         statusBox.setPadding(dp(10), dp(8), dp(10), dp(8));
         statusBox.setBackgroundColor(Color.parseColor("#161B22"));
         statusBox.setTextColor(Color.parseColor("#C9D1D9"));
+        String envLabel;
+        if (!isRootMode) {
+            envLabel = "Camino 2 • Sin Root (PRoot)";
+        } else if (rootContainer != null && !rootContainer.isDefaultLegacy) {
+            envLabel = rootContainer.name + " [" + rootContainer.getStorageBadge() + "]";
+        } else {
+            envLabel = "Camino 1 • Con Root (Chroot)";
+        }
         StringBuilder sb = new StringBuilder();
-        sb.append("Entorno:   ").append(isRootMode ? "Camino 1 • Con Root (Chroot)" : "Camino 2 • Sin Root (PRoot)").append('\n');
+        sb.append("Entorno:   ").append(envLabel).append('\n');
         sb.append("Versión:   ").append(state.prettyName.isEmpty() ? "Debian" : state.prettyName).append('\n');
         sb.append("Espacio:   ").append(state.freeStorageBytes > 0L
             ? BackupManager.formatByteSize(state.freeStorageBytes) + " libres"
@@ -3837,11 +4724,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                             + " (disponibles: " + BackupManager.formatByteSize(state.freeStorageBytes)
                             + ").\n\n¿Continuar de todas formas?")
                         .setPositiveButton("Continuar", (d2, w2) ->
-                            proceedWithDebianUpgrade(isRootMode, state, true, doBackup, autoCleanBackup, disableThirdParty))
+                            proceedWithDebianUpgrade(isRootMode, rootContainer, state, true, doBackup, autoCleanBackup, disableThirdParty))
                         .setNegativeButton("Cancelar", null)
                         .show();
                 } else {
-                    proceedWithDebianUpgrade(isRootMode, state, isRelease, doBackup, autoCleanBackup, disableThirdParty);
+                    proceedWithDebianUpgrade(isRootMode, rootContainer, state, isRelease, doBackup, autoCleanBackup, disableThirdParty);
                 }
             })
             .setNegativeButton("Cancelar", null)
@@ -3850,6 +4737,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void proceedWithDebianUpgrade(
         final boolean isRootMode,
+        final RootContainerManager.ContainerSpec rootContainer,
         final DebianUpgradeManager.UpgradeState state,
         final boolean isReleaseUpgrade,
         final boolean doBackupFirst,
@@ -3860,19 +4748,27 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             ? DebianUpgradeManager.generateReleaseUpgradeCommand(
                 state.currentCodename, state.targetCodename, disableThirdPartyRepos)
             : DebianUpgradeManager.generatePackageUpgradeCommand();
+        String targetTag = !isRootMode
+            ? " (PRoot)"
+            : (rootContainer != null && !rootContainer.isDefaultLegacy
+                ? (" (" + rootContainer.name + ")")
+                : " (Root)");
         final String sessionLabel = isReleaseUpgrade
-            ? ("Subir a " + DebianUpgradeManager.shortDisplayName(state.targetCodename)
-                + (isRootMode ? " (Root)" : " (PRoot)"))
-            : ("Actualizar paquetes" + (isRootMode ? " (Root)" : " (PRoot)"));
+            ? ("Subir a " + DebianUpgradeManager.shortDisplayName(state.targetCodename) + targetTag)
+            : ("Actualizar paquetes" + targetTag);
 
         if (!doBackupFirst) {
-            startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel, null);
+            startDebianUpgradeInTerminal(isRootMode, rootContainer, upgradeCmd, sessionLabel, null);
             return;
         }
 
         final File outDir = BackupManager.getDefaultBackupDir(this);
-        final File outFile = new File(outDir, BackupManager.buildArchiveFilename(
-            isRootMode ? "root-pre-upgrade-home" : "proot-pre-upgrade"));
+        final String prefix = !isRootMode
+            ? "proot-pre-upgrade"
+            : (rootContainer != null && !rootContainer.isDefaultLegacy
+                ? ("container-" + rootContainer.id + "-pre-upgrade-home")
+                : "root-pre-upgrade-home");
+        final File outFile = new File(outDir, BackupManager.buildArchiveFilename(prefix));
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -3901,7 +4797,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         progDlg.show();
 
         final byte[] metaBytes = mSettings.exportMetadataBytes();
-        final String chrootPath = mSettings.getChrootPath();
+        final String chrootPath = (rootContainer != null) ? rootContainer.rootfsPath : mSettings.getChrootPath();
         mBgExecutor.execute(() -> {
             final BackupManager.BackupResult res;
             if (isRootMode) {
@@ -3941,13 +4837,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     "✓ Respaldo guardado (" + BackupManager.formatByteSize(res.archiveBytes)
                         + "). Iniciando actualización...",
                     Toast.LENGTH_LONG).show();
-                startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel, cleanPath);
+                startDebianUpgradeInTerminal(isRootMode, rootContainer, upgradeCmd, sessionLabel, cleanPath);
             });
         });
     }
 
     private void startDebianUpgradeInTerminal(
         boolean isRootMode,
+        RootContainerManager.ContainerSpec rootContainer,
         String upgradeCmd,
         String sessionLabel,
         String autoDeleteBackupPath
@@ -3956,11 +4853,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             Toast.makeText(this, "Servicio de terminal iniciando, inténtalo de nuevo.", Toast.LENGTH_SHORT).show();
             return;
         }
+        RootContainerManager.ContainerSpec spec = isRootMode
+            ? (rootContainer != null ? rootContainer : mSettings.getActiveRootContainer())
+            : null;
         showTerminalView();
         TerminalSession session = mService.createDebianUpgradeSession(
             isRootMode,
-            mSettings.getChrootPath(),
-            mSettings.getEntryScriptPath(),
+            spec != null ? spec.rootfsPath : mSettings.getChrootPath(),
+            spec != null ? spec.entryScriptPath : mSettings.getEntryScriptPath(),
             upgradeCmd,
             sessionLabel,
             autoDeleteBackupPath,

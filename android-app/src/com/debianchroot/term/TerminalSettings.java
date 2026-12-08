@@ -43,6 +43,8 @@ public final class TerminalSettings {
     private static final String KEY_BOOT_AUTOSTART_WAKELOCK = "boot_autostart_wakelock";
     private static final String KEY_BOOT_AUTOSTART_KEEP_SESSION = "boot_autostart_keep_session";
     private static final String KEY_SIXEL_ENABLED = "sixel_enabled";
+    private static final String KEY_ROOT_CONTAINERS_V1 = "root_containers_v1";
+    private static final String KEY_ACTIVE_ROOT_CONTAINER_ID = "active_root_container_id";
 
     public static final String MODE_ROOT = "root";
     public static final String MODE_PROOT = "proot";
@@ -355,6 +357,67 @@ public final class TerminalSettings {
         mPrefs.edit().putBoolean(KEY_SIXEL_ENABLED, enabled).apply();
     }
 
+    public java.util.List<RootContainerManager.ContainerSpec> getCustomRootContainers() {
+        return RootContainerManager.deserializeSpecs(mPrefs.getString(KEY_ROOT_CONTAINERS_V1, ""));
+    }
+
+    public void saveCustomRootContainers(java.util.List<RootContainerManager.ContainerSpec> containers) {
+        mPrefs.edit().putString(KEY_ROOT_CONTAINERS_V1, RootContainerManager.serializeSpecs(containers)).apply();
+    }
+
+    public java.util.List<RootContainerManager.ContainerSpec> getAllRootContainers() {
+        return RootContainerManager.mergeWithDefaultLegacy(
+            getCustomRootContainers(), getChrootPath(), getEntryScriptPath());
+    }
+
+    public String getActiveRootContainerId() {
+        String id = mPrefs.getString(KEY_ACTIVE_ROOT_CONTAINER_ID, RootContainerManager.DEFAULT_LEGACY_ID);
+        return (id == null || id.trim().isEmpty()) ? RootContainerManager.DEFAULT_LEGACY_ID : id.trim();
+    }
+
+    public void setActiveRootContainerId(String containerId) {
+        String clean = (containerId == null || containerId.trim().isEmpty())
+            ? RootContainerManager.DEFAULT_LEGACY_ID
+            : containerId.trim();
+        mPrefs.edit().putString(KEY_ACTIVE_ROOT_CONTAINER_ID, clean).apply();
+    }
+
+    public RootContainerManager.ContainerSpec getActiveRootContainer() {
+        return RootContainerManager.findById(getAllRootContainers(), getActiveRootContainerId());
+    }
+
+    public void upsertCustomRootContainer(RootContainerManager.ContainerSpec spec) {
+        if (spec == null || spec.isDefaultLegacy) return;
+        java.util.List<RootContainerManager.ContainerSpec> list = getCustomRootContainers();
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (spec.id.equals(list.get(i).id)) {
+                list.set(i, spec);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            list.add(spec);
+        }
+        saveCustomRootContainers(list);
+    }
+
+    public void removeCustomRootContainer(String containerId) {
+        if (containerId == null || RootContainerManager.DEFAULT_LEGACY_ID.equals(containerId)) return;
+        java.util.List<RootContainerManager.ContainerSpec> list = getCustomRootContainers();
+        java.util.List<RootContainerManager.ContainerSpec> kept = new java.util.ArrayList<>();
+        for (RootContainerManager.ContainerSpec spec : list) {
+            if (spec != null && !containerId.equals(spec.id)) {
+                kept.add(spec);
+            }
+        }
+        saveCustomRootContainers(kept);
+        if (containerId.equals(getActiveRootContainerId())) {
+            setActiveRootContainerId(RootContainerManager.DEFAULT_LEGACY_ID);
+        }
+    }
+
     public static byte[] serializePropertiesMap(Properties props) {
         if (props == null) return new byte[0];
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -398,6 +461,8 @@ public final class TerminalSettings {
         p.setProperty(KEY_BOOT_AUTOSTART_KEEP_SESSION, Boolean.toString(isBootAutostartKeepSession()));
         p.setProperty(KEY_SIXEL_ENABLED, Boolean.toString(isSixelEnabled()));
         p.setProperty(KEY_SNIPPETS_DATA, SnippetManager.serialize(getSnippets()));
+        p.setProperty(KEY_ROOT_CONTAINERS_V1, RootContainerManager.serializeSpecs(getCustomRootContainers()));
+        p.setProperty(KEY_ACTIVE_ROOT_CONTAINER_ID, getActiveRootContainerId());
         return serializePropertiesMap(p);
     }
 
@@ -441,6 +506,12 @@ public final class TerminalSettings {
         }
         if (p.containsKey(KEY_SNIPPETS_DATA)) {
             saveSnippets(SnippetManager.deserialize(p.getProperty(KEY_SNIPPETS_DATA)));
+        }
+        if (p.containsKey(KEY_ROOT_CONTAINERS_V1)) {
+            saveCustomRootContainers(RootContainerManager.deserializeSpecs(p.getProperty(KEY_ROOT_CONTAINERS_V1)));
+        }
+        if (p.containsKey(KEY_ACTIVE_ROOT_CONTAINER_ID)) {
+            setActiveRootContainerId(p.getProperty(KEY_ACTIVE_ROOT_CONTAINER_ID));
         }
         return true;
     }

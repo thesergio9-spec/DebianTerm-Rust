@@ -176,7 +176,7 @@ public final class ChrootInstaller {
             listener.onLog("Extracción de rootfs finalizada.");
 
             listener.onProgress(90, "Aplicando configuración Android/Debian...");
-            String postCmd = buildPostInstallCommand(chrootPath);
+            String postCmd = buildPostInstallCommand(chrootPath, null);
             ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, false, postCmd, 20);
             if (!postRes.isOk()) {
                 return new InstallResult(false, "Error en configuración post-instalación: " + postRes.stderr);
@@ -200,6 +200,117 @@ public final class ChrootInstaller {
             listener.onLog("ERROR: " + msg);
             return new InstallResult(false, msg);
         } finally {
+            ChrootManager.invalidateStatusCache();
+            if (cacheTarXz.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                cacheTarXz.delete();
+            }
+        }
+    }
+
+    /**
+     * Installs Debian (bookworm/trixie) into a managed Root container (either native isolated DIR
+     * or portable sparse ext4 .img loopback file).
+     */
+    public static InstallResult installRootContainer(
+        Context context,
+        RootContainerManager.ContainerSpec spec,
+        AtomicBoolean cancelled,
+        ProgressListener listener
+    ) {
+        if (spec == null) {
+            return new InstallResult(false, "Especificación de contenedor inválida.");
+        }
+        if (spec.isDefaultLegacy) {
+            return installRoot(context, spec.release, spec.rootfsPath, spec.entryScriptPath, cancelled, listener);
+        }
+        File cacheTarXz = new File(context.getCacheDir(), "debian-container-" + spec.id + ".tar.xz");
+        String suBin = null;
+        boolean imageMountedForInstall = false;
+        boolean installSucceeded = false;
+        try {
+            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+
+            listener.onProgress(2, "Verificando acceso root...");
+            suBin = ChrootManager.resolveWorkingSuPath();
+            ChrootManager.ExecResult idCheck = ChrootManager.execWithBinary(suBin, false, "id -u", 6);
+            if (!idCheck.isOk() || !idCheck.stdout.trim().equals("0")) {
+                return new InstallResult(false, "No se detectó acceso root (su). Concede permisos en Magisk/KernelSU.");
+            }
+            listener.onLog("Root verificado (" + suBin + ") • Contenedor: " + spec.name + " [" + spec.getStorageBadge() + "]");
+
+            InstallResult dlRes = downloadVerifiedRootfs(spec.release, cacheTarXz, cancelled, listener);
+            if (!dlRes.success) {
+                return dlRes;
+            }
+
+            if (spec.isImageContainer()) {
+                listener.onProgress(63, "Creando imagen ext4 sparse (" + RootContainerManager.formatSizeMb(spec.imageSizeMb) + ")...");
+                listener.onLog("Formateando imagen " + spec.imagePath + " (ext4 sparse, " + spec.imageSizeMb + " MB)...");
+                ChrootManager.ExecResult imgRes = ChrootManager.execWithBinary(
+                    suBin, false, RootContainerManager.buildCreateExt4ImageCommand(spec), 60);
+                if (!imgRes.isOk()) {
+                    return new InstallResult(false, "Error creando/montando imagen .img: "
+                        + (imgRes.stderr.isEmpty() ? imgRes.stdout : imgRes.stderr));
+                }
+                imageMountedForInstall = true;
+                listener.onLog("Imagen ext4 montada en " + spec.rootfsPath + " (" + imgRes.stdout.trim() + ")");
+            } else {
+                listener.onProgress(64, "Preparando directorio " + spec.rootfsPath + "...");
+                ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 20);
+                String qChroot = ChrootManager.shellQuote(spec.rootfsPath);
+                ChrootManager.ExecResult mkdirRes = ChrootManager.execWithBinary(
+                    suBin, false, "mkdir -p " + qChroot + " && chmod 755 " + qChroot, 10);
+                if (!mkdirRes.isOk()) {
+                    return new InstallResult(false, "Error creando directorio del contenedor: " + mkdirRes.stderr);
+                }
+            }
+
+            listener.onProgress(68, "Descomprimiendo Debian " + spec.release + " (tar.xz)...");
+            listener.onLog("Extrayendo rootfs en " + spec.rootfsPath + "...");
+            extractTarXzToRoot(suBin, cacheTarXz, spec.rootfsPath, cancelled, listener);
+            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+            listener.onLog("Extracción de rootfs finalizada.");
+
+            listener.onProgress(90, "Aplicando configuración del contenedor...");
+            String postCmd = buildPostInstallCommand(spec.rootfsPath, spec.id);
+            ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, false, postCmd, 20);
+            if (!postRes.isOk()) {
+                return new InstallResult(false, "Error en configuración post-instalación: " + postRes.stderr);
+            }
+            listener.onLog("Hostname '" + spec.id + "', DNS, grupos Android y APT configurados.");
+
+            listener.onProgress(95, "Generando lanzador " + spec.entryScriptPath + "...");
+            ChrootManager.ExecResult scriptRes = RootContainerManager.installContainerEntryScript(spec);
+            if (!scriptRes.isOk()) {
+                return new InstallResult(false, "Error instalando script del contenedor: " + scriptRes.stderr);
+            }
+            listener.onLog("Lanzador " + spec.entryScriptPath + " listo.");
+
+            if (imageMountedForInstall) {
+                listener.onProgress(98, "Sincronizando y desmontando imagen .img...");
+                ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 25);
+                imageMountedForInstall = false;
+                listener.onLog("Imagen .img sincronizada y desmontada limpiamente.");
+            }
+
+            installSucceeded = true;
+            listener.onProgress(100, "Contenedor '" + spec.name + "' (Debian " + spec.release + ") listo.");
+            return new InstallResult(true, "Contenedor '" + spec.name + "' instalado correctamente.");
+        } catch (Exception e) {
+            if (cancelled.get()) {
+                return new InstallResult(false, "Instalación cancelada por el usuario.");
+            }
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            listener.onLog("ERROR: " + msg);
+            return new InstallResult(false, msg);
+        } finally {
+            if (imageMountedForInstall && suBin != null) {
+                ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 20);
+                if (!installSucceeded && spec.isImageContainer() && RootContainerManager.isSafeManagedPath(spec.imagePath)) {
+                    ChrootManager.execWithBinary(suBin, false, "rm -f " + ChrootManager.shellQuote(spec.imagePath), 10);
+                }
+            }
             ChrootManager.invalidateStatusCache();
             if (cacheTarXz.exists()) {
                 //noinspection ResultOfMethodCallIgnored
@@ -349,15 +460,24 @@ public final class ChrootInstaller {
         return new InstallResult(true, "OK");
     }
 
-    private static String buildPostInstallCommand(String chrootPath) {
+    private static String buildPostInstallCommand(String chrootPath, String containerHostname) {
         String qChroot = ChrootManager.shellQuote(chrootPath);
+        String hostSnippet = "";
+        if (containerHostname != null && !containerHostname.trim().isEmpty()) {
+            String safeHost = RootContainerManager.sanitizeContainerId(containerHostname);
+            String qHost = ChrootManager.shellQuote(safeHost);
+            hostSnippet =
+                " && printf '%s\\n' " + qHost + " > \"$CH/etc/hostname\"" +
+                " && if ! grep -qs " + qHost + " \"$CH/etc/hosts\" 2>/dev/null; then printf '127.0.1.1 %s\\n' " + qHost + " >> \"$CH/etc/hosts\"; fi";
+        }
         return
             "CH=" + qChroot + "; " +
             "mkdir -p \"$CH/dev\" \"$CH/dev/pts\" \"$CH/proc\" \"$CH/sys\" \"$CH/tmp\" \"$CH/dev/shm\" \"$CH/sdcard\" \"$CH/external_sd\" \"$CH/etc/apt/apt.conf.d\" \"$CH/usr/sbin\" && " +
             "chmod 1777 \"$CH/tmp\" \"$CH/dev/shm\" && " +
             "rm -f \"$CH/etc/resolv.conf\" && " +
             "printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > \"$CH/etc/resolv.conf\" && " +
-            "if ! grep -qs 'localhost' \"$CH/etc/hosts\" 2>/dev/null; then printf '127.0.0.1 localhost\\n::1 localhost\\n' > \"$CH/etc/hosts\"; fi && " +
+            "if ! grep -qs 'localhost' \"$CH/etc/hosts\" 2>/dev/null; then printf '127.0.0.1 localhost\\n::1 localhost\\n' > \"$CH/etc/hosts\"; fi" +
+            hostSnippet + " && " +
             "for grp in 'aid_inet:x:3003:root' 'aid_net_raw:x:3004:root' 'aid_admin:x:3005:root' 'aid_sdcard_rw:x:1015:root' 'aid_everybody:x:9997:root'; do " +
             "  gname=$(printf '%s' \"$grp\" | cut -d: -f1); " +
             "  grep -qs \"^${gname}:\" \"$CH/etc/group\" || printf '%s\\n' \"$grp\" >> \"$CH/etc/group\"; " +

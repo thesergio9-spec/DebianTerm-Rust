@@ -363,13 +363,25 @@ public final class ChrootManager {
         String scriptPath,
         boolean includePhantom
     ) {
+        return buildUnifiedInspectScript(suCandidate, chrootPath, scriptPath, "", includePhantom);
+    }
+
+    public static String buildUnifiedInspectScript(
+        String suCandidate,
+        String chrootPath,
+        String scriptPath,
+        String imagePath,
+        boolean includePhantom
+    ) {
         String cleanChroot = normalizeChrootPath(chrootPath);
         String cleanScript = (scriptPath == null || scriptPath.trim().isEmpty())
             ? TerminalSettings.DEFAULT_ENTRY_SCRIPT_PATH
             : scriptPath.trim();
+        String cleanImage = (imagePath == null) ? "" : imagePath.trim();
         String qCand = shellQuote(suCandidate != null && !suCandidate.isEmpty() ? suCandidate : "su");
         String qChroot = shellQuote(cleanChroot);
         String qScript = shellQuote(cleanScript);
+        String qImage = shellQuote(cleanImage);
 
         StringBuilder sb = new StringBuilder();
         sb.append("if [ \"$(id -u)\" != '0' ]; then exit 13; fi\n");
@@ -379,6 +391,7 @@ public final class ChrootManager {
         sb.append("printf 'SU_VER=%s\\n' \"$(printf '%s\\n' \"$_dt_sv\" | head -n 1)\"\n");
         sb.append("C=").append(qChroot).append('\n');
         sb.append("S=").append(qScript).append('\n');
+        sb.append("IMG=").append(qImage).append('\n');
         sb.append("if [ -x \"$C/bin/bash\" ] && [ -f \"$C/etc/debian_version\" ]; then\n");
         sb.append("  echo 'ROOTFS=1'\n");
         sb.append("  if [ -f \"$C/etc/os-release\" ]; then\n");
@@ -388,11 +401,18 @@ public final class ChrootManager {
         sb.append("  [ -x \"$C/usr/bin/startxfce4\" ] && echo 'DESK_XFCE=1'\n");
         sb.append("  [ -x \"$C/usr/bin/startlxde\" ] && echo 'DESK_LXDE=1'\n");
         sb.append("  if [ -x \"$C/usr/bin/Xtigervnc\" ] || [ -x \"$C/usr/bin/Xvnc\" ]; then echo 'DESK_VNC=1'; fi\n");
+        sb.append("elif [ -n \"$IMG\" ] && [ -f \"$IMG\" ]; then\n");
+        sb.append("  echo 'ROOTFS=1'\n");
+        sb.append("  echo 'PRETTY=Debian (.img ext4 — detenido)'\n");
         sb.append("else\n");
         sb.append("  echo 'ROOTFS=0'\n");
         sb.append("fi\n");
         sb.append("if [ -x \"$S\" ]; then echo 'SCRIPT=1'; else echo 'SCRIPT=0'; fi\n");
-        sb.append("if [ -d \"$C\" ] && [ \"$C\" != '/' ] && [ \"$C\" != '/data' ]; then\n");
+        sb.append("if [ -n \"$IMG\" ] && [ -f \"$IMG\" ]; then\n");
+        sb.append("  _iu=$(du -sh \"$IMG\" 2>/dev/null | awk '{print $1}')\n");
+        sb.append("  _iv=$(ls -lh \"$IMG\" 2>/dev/null | awk '{print $5}')\n");
+        sb.append("  if [ -n \"$_iu\" ]; then printf 'SIZE=%s / %s\\n' \"$_iu\" \"${_iv:-?}\"; fi\n");
+        sb.append("elif [ -d \"$C\" ] && [ \"$C\" != '/' ] && [ \"$C\" != '/data' ]; then\n");
         sb.append("  if command -v timeout >/dev/null 2>&1; then\n");
         sb.append("    timeout 2 du -sh \"$C\" 2>/dev/null | awk '{print \"SIZE=\" $1}' || true\n");
         sb.append("  else\n");
@@ -486,11 +506,21 @@ public final class ChrootManager {
      * Phantom Process settings) and caches the result briefly to avoid repeated Magisk toasts.
      */
     public static ChrootStatus inspectStatusCached(String chrootPath, String scriptPath, boolean forceRefresh) {
+        return inspectStatusCached(chrootPath, scriptPath, "", forceRefresh);
+    }
+
+    public static ChrootStatus inspectStatusCached(
+        String chrootPath,
+        String scriptPath,
+        String imagePath,
+        boolean forceRefresh
+    ) {
         String cleanChroot = normalizeChrootPath(chrootPath);
         String cleanScript = (scriptPath == null || scriptPath.trim().isEmpty())
             ? TerminalSettings.DEFAULT_ENTRY_SCRIPT_PATH
             : scriptPath.trim();
-        String key = cleanChroot + "|" + cleanScript;
+        String cleanImage = (imagePath == null) ? "" : imagePath.trim();
+        String key = cleanChroot + "|" + cleanScript + "|" + cleanImage;
 
         synchronized (sSuCacheLock) {
             long now = System.currentTimeMillis();
@@ -501,7 +531,7 @@ public final class ChrootManager {
 
             boolean includePhantom = Build.VERSION.SDK_INT >= PhantomProcessManager.MIN_AFFECTED_API;
             for (String candidate : buildSuCandidateList(sCachedWorkingSuPath)) {
-                String script = buildUnifiedInspectScript(candidate, cleanChroot, cleanScript, includePhantom);
+                String script = buildUnifiedInspectScript(candidate, cleanChroot, cleanScript, cleanImage, includePhantom);
                 ExecResult res = execWithBinary(candidate, false, script, 12);
                 ChrootStatus probed = new ChrootStatus();
                 if (res.exitCode == 0 && parseUnifiedInspectOutput(res.stdout, candidate, probed)) {

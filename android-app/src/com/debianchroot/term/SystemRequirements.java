@@ -309,9 +309,11 @@ public final class SystemRequirements {
             }
         }
 
+        RootContainerManager.ContainerSpec activeRoot = settings.getActiveRootContainer();
         ChrootManager.ChrootStatus rootSt = ChrootManager.inspectStatusCached(
-            settings.getChrootPath(),
-            settings.getEntryScriptPath(),
+            activeRoot.rootfsPath,
+            activeRoot.entryScriptPath,
+            activeRoot.imagePath,
             forceRefresh
         );
         ProotManager.ProotStatus prootSt = ProotManager.inspectStatus(context);
@@ -335,7 +337,7 @@ public final class SystemRequirements {
         report.rootStatus = rootSt;
         report.prootStatus = prootSt;
         DesktopManager.DesktopStatus deskSt = DesktopManager.inspectDesktopStatus(
-            context, report, settings.getChrootPath());
+            context, report, activeRoot.rootfsPath);
         boolean ignoringDoze = DebianTermService.isIgnoringBatteryOptimizations(context);
         boolean notifOk = DebianTermService.areNotificationsEnabled(context);
         boolean storageGranted = ProotManager.hasSharedStorageAccess(context);

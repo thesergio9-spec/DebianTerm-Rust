@@ -325,6 +325,30 @@ public final class DebianTermService extends Service {
     }
 
     public TerminalSession createDebianSession(String chrootPath, String scriptPath, TerminalSessionClient client) {
+        String rootLabel = DebianUpgradeManager.shortDisplayName(ChrootManager.getCachedDebianPrettyName()) + " (Root) #";
+        return createDebianSessionWithLabel(chrootPath, scriptPath, rootLabel, client);
+    }
+
+    public TerminalSession createRootContainerSession(
+        RootContainerManager.ContainerSpec spec,
+        TerminalSessionClient client
+    ) {
+        if (spec == null || spec.isDefaultLegacy) {
+            String cp = (spec != null) ? spec.rootfsPath : new TerminalSettings(this).getChrootPath();
+            String sp = (spec != null) ? spec.entryScriptPath : new TerminalSettings(this).getEntryScriptPath();
+            return createDebianSession(cp, sp, client);
+        }
+        String tag = spec.isImageContainer() ? "IMG" : "Root";
+        String label = spec.name + " (" + tag + ") #";
+        return createDebianSessionWithLabel(spec.rootfsPath, spec.entryScriptPath, label, client);
+    }
+
+    private TerminalSession createDebianSessionWithLabel(
+        String chrootPath,
+        String scriptPath,
+        String labelPrefix,
+        TerminalSessionClient client
+    ) {
         String suBin = ChrootManager.resolveWorkingSuPath();
         String qScript = ChrootManager.shellQuote(scriptPath);
         String qChroot = ChrootManager.shellQuote(chrootPath);
@@ -337,13 +361,12 @@ public final class DebianTermService extends Service {
             "  echo 'Aviso: script no encontrado en " + scriptPath + ", arrancando Debian directamente...'; " +
             "  exec chroot " + qChroot + " /bin/bash -l; " +
             "else " +
-            "  echo 'Chroot Debian no encontrado en " + chrootPath + ". Usa el panel Chroot para instalarlo.'; " +
+            "  echo 'Chroot Debian no encontrado en " + chrootPath + ". Usa el panel Contenedores/Chroot para instalarlo.'; " +
             "  exec /system/bin/sh; " +
             "fi";
 
         String shCmd = "exec " + ChrootManager.shellQuote(suBin) + " -c " + ChrootManager.shellQuote(rootCmd);
-        String rootLabel = DebianUpgradeManager.shortDisplayName(ChrootManager.getCachedDebianPrettyName()) + " (Root) #";
-        return createRawSession("/system/bin/sh", shCmd, allocateSessionName(rootLabel), SessionKind.DEBIAN_ROOT, client);
+        return createRawSession("/system/bin/sh", shCmd, allocateSessionName(labelPrefix), SessionKind.DEBIAN_ROOT, client);
     }
 
     public TerminalSession createProotDebianSession(TerminalSessionClient client) {
@@ -464,8 +487,15 @@ public final class DebianTermService extends Service {
                     envPrep.append("export ").append(key).append('=').append(ChrootManager.shellQuote(val)).append('\n');
                 }
             }
-            // Prepare chroot mounts first so built-in X11 creates .X11-unix/X0 inside the mounted tmpfs
-            String rootCmd = ChrootManager.buildEnsureRootMountsSnippet(chrootPath)
+            // Prepare container (.img loop if applicable) and chroot mounts first so built-in X11 creates .X11-unix/X0 inside mounted tmpfs
+            String qScript = ChrootManager.shellQuote(scriptPath != null ? scriptPath : "");
+            String mountPrep =
+                "if [ -x " + qScript + " ] && grep -Eq '^[[:space:]]*mount\\)' " + qScript + " 2>/dev/null; then\n" +
+                "    " + qScript + " mount || exit 1\n" +
+                "else\n" +
+                ChrootManager.buildEnsureRootMountsSnippet(chrootPath) +
+                "fi\n";
+            String rootCmd = mountPrep
                 + envPrep.toString()
                 + x11ServerCmd + "\n"
                 + ChrootManager.buildRootExecCommand(chrootPath, scriptPath, x11ClientCmd);
