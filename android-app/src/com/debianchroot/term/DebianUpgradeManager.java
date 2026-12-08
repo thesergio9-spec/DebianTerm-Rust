@@ -261,6 +261,27 @@ public final class DebianUpgradeManager {
             "    fi\n" +
             "}\n" +
             "trap cleanup EXIT INT TERM\n" +
+            "run_apt_safe() {\n" +
+            "    ATTEMPT=1\n" +
+            "    while [ \"$ATTEMPT\" -le 3 ]; do\n" +
+            "        if [ -s /var/lib/dpkg/status ]; then\n" +
+            "            rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n" +
+            "        fi\n" +
+            "        if \"$@\"; then\n" +
+            "            return 0\n" +
+            "        fi\n" +
+            "        if [ \"$ATTEMPT\" -ge 3 ]; then\n" +
+            "            return 1\n" +
+            "        fi\n" +
+            "        echo \"⚠ Reintentando paso APT ($ATTEMPT/3) tras recuperar estado de dpkg...\"\n" +
+            "        if [ -s /var/lib/dpkg/status ]; then\n" +
+            "            rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n" +
+            "        fi\n" +
+            "        dpkg --configure -a || true\n" +
+            "        apt-get -f install -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" || true\n" +
+            "        ATTEMPT=$((ATTEMPT + 1))\n" +
+            "    done\n" +
+            "}\n" +
             "echo '=== Actualización segura de paquetes Debian ==='\n" +
             "if [ ! -s /etc/resolv.conf ]; then\n" +
             "    printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > /etc/resolv.conf 2>/dev/null || true\n" +
@@ -282,7 +303,7 @@ public final class DebianUpgradeManager {
             "echo '[2/3] Actualizando índices APT...'\n" +
             "apt-get update\n" +
             "echo '[3/3] Aplicando actualizaciones de paquetes (conservando tus configuraciones)...'\n" +
-            "apt-get full-upgrade -y"
+            "run_apt_safe apt-get full-upgrade -y"
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n" +
             "apt-get autoremove -y || true\n" +
@@ -342,6 +363,27 @@ public final class DebianUpgradeManager {
         sb.append("    return $RC\n");
         sb.append("}\n");
         sb.append("trap cleanup EXIT INT TERM\n");
+        sb.append("run_apt_safe() {\n");
+        sb.append("    ATTEMPT=1\n");
+        sb.append("    while [ \"$ATTEMPT\" -le 3 ]; do\n");
+        sb.append("        if [ -s /var/lib/dpkg/status ]; then\n");
+        sb.append("            rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n");
+        sb.append("        fi\n");
+        sb.append("        if \"$@\"; then\n");
+        sb.append("            return 0\n");
+        sb.append("        fi\n");
+        sb.append("        if [ \"$ATTEMPT\" -ge 3 ]; then\n");
+        sb.append("            return 1\n");
+        sb.append("        fi\n");
+        sb.append("        echo \"⚠ Reintentando paso APT ($ATTEMPT/3) tras recuperar estado de dpkg...\"\n");
+        sb.append("        if [ -s /var/lib/dpkg/status ]; then\n");
+        sb.append("            rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n");
+        sb.append("        fi\n");
+        sb.append("        dpkg --configure -a || true\n");
+        sb.append("        apt-get -f install -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" || true\n");
+        sb.append("        ATTEMPT=$((ATTEMPT + 1))\n");
+        sb.append("    done\n");
+        sb.append("}\n");
         sb.append("echo '======================================================='\n");
         sb.append("echo '  Actualización oficial: ").append(fromLabel).append(" -> ").append(toLabel).append("'\n");
         sb.append("echo '======================================================='\n");
@@ -372,10 +414,10 @@ public final class DebianUpgradeManager {
         sb.append("fi\n");
         sb.append("echo '[2/6] Dejando ").append(fromLabel).append(" al día antes del salto...'\n");
         sb.append("apt-get update\n");
-        sb.append("apt-get upgrade -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\"\n");
+        sb.append("run_apt_safe apt-get upgrade -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\"\n");
         sb.append("if [ ! -L /bin ]; then\n");
         sb.append("    echo 'Instalando usrmerge requerido antes de subir a ").append(toLabel).append("...'\n");
-        sb.append("    apt-get install -y usrmerge\n");
+        sb.append("    run_apt_safe apt-get install -y usrmerge\n");
         sb.append("fi\n");
         sb.append("echo '[3/6] Guardando respaldo de /etc/apt y cambiando fuentes a ").append(to).append("...'\n");
         sb.append("mkdir -p /var/backups \"$ROLLBACK_DIR\"\n");
@@ -409,11 +451,11 @@ public final class DebianUpgradeManager {
         sb.append("apt-get update\n");
         sb.append("APT_UPDATE_OK=1\n");
         sb.append("echo '[5/6] Fase 1/2: actualización mínima sin paquetes nuevos (--without-new-pkgs)...'\n");
-        sb.append("apt-get upgrade --without-new-pkgs -y"
+        sb.append("run_apt_safe apt-get upgrade --without-new-pkgs -y"
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n");
         sb.append("echo '[6/6] Fase 2/2: actualización completa (full-upgrade) a ").append(toLabel).append("...'\n");
-        sb.append("apt-get full-upgrade -y"
+        sb.append("run_apt_safe apt-get full-upgrade -y"
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n");
         sb.append("dpkg --configure -a\n");
@@ -441,6 +483,53 @@ public final class DebianUpgradeManager {
         String to = toCodename.trim().toLowerCase(Locale.US);
         return ("bullseye".equals(from) && "bookworm".equals(to))
             || ("bookworm".equals(from) && "trixie".equals(to));
+    }
+
+    /**
+     * Wraps the host-side upgrade invocation so that the real exit status of the upgrade script
+     * is captured on Android host sh: if the upgrade succeeded (exit code 0) and autoDeleteBackupPath
+     * is provided, the temporary pre-upgrade .tar.gz archive is deleted automatically; if it failed,
+     * the backup is kept untouched. Always drops into an interactive login shell afterward.
+     */
+    public static String buildHostUpgradeWrapperCommand(
+        String runUpgradeHostCmd,
+        String interactiveShellHostCmd,
+        String autoDeleteBackupPath,
+        boolean deleteViaSu,
+        String suBinPath
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(runUpgradeHostCmd).append('\n');
+        sb.append("UPG_RC=$?\n");
+        boolean hasBackup = autoDeleteBackupPath != null && !autoDeleteBackupPath.trim().isEmpty();
+        if (hasBackup) {
+            String qBak = ChrootManager.shellQuote(autoDeleteBackupPath.trim());
+            sb.append("if [ \"$UPG_RC\" -eq 0 ]; then\n");
+            if (deleteViaSu && suBinPath != null && !suBinPath.trim().isEmpty()) {
+                String qSu = ChrootManager.shellQuote(suBinPath.trim());
+                sb.append("    rm -f ").append(qBak).append(" 2>/dev/null || ")
+                    .append(qSu).append(" -c ").append(ChrootManager.shellQuote("rm -f " + qBak))
+                    .append(" 2>/dev/null || true\n");
+            } else {
+                sb.append("    rm -f ").append(qBak).append(" 2>/dev/null || true\n");
+            }
+            sb.append("    if [ ! -e ").append(qBak).append(" ]; then\n");
+            sb.append("        echo '✓ Respaldo temporal eliminado automáticamente (espacio liberado).'\n");
+            sb.append("    fi\n");
+            sb.append("else\n");
+            sb.append("    echo ''\n");
+            sb.append("    echo \"⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.\"\n");
+            sb.append("    echo \"ℹ Respaldo de seguridad conservado en: \"")
+                .append(qBak).append('\n');
+            sb.append("fi\n");
+        } else {
+            sb.append("if [ \"$UPG_RC\" -ne 0 ]; then\n");
+            sb.append("    echo ''\n");
+            sb.append("    echo \"⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.\"\n");
+            sb.append("fi\n");
+        }
+        sb.append("exec ").append(interactiveShellHostCmd).append('\n');
+        return sb.toString();
     }
 
     private static String stripQuotes(String raw) {

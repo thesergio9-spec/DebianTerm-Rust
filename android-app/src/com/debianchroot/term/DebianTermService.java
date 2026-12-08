@@ -342,17 +342,21 @@ public final class DebianTermService extends Service {
             "fi";
 
         String shCmd = "exec " + ChrootManager.shellQuote(suBin) + " -c " + ChrootManager.shellQuote(rootCmd);
-        return createRawSession("/system/bin/sh", shCmd, allocateSessionName("Debian 12 (Root) #"), SessionKind.DEBIAN_ROOT, client);
+        String rootLabel = DebianUpgradeManager.shortDisplayName(ChrootManager.getCachedDebianPrettyName()) + " (Root) #";
+        return createRawSession("/system/bin/sh", shCmd, allocateSessionName(rootLabel), SessionKind.DEBIAN_ROOT, client);
     }
 
     public TerminalSession createProotDebianSession(TerminalSessionClient client) {
         java.io.File script = ProotManager.getLauncherScript(this);
         java.io.File rootfs = ProotManager.getRootfsDir(this);
         if (!rootfs.isDirectory() || !new java.io.File(rootfs, "bin/bash").exists()) {
-            String msgCmd = "echo 'Debian 12 (Sin Root) no está instalado en " + rootfs.getAbsolutePath()
+            String msgCmd = "echo 'Debian (Sin Root) no está instalado en " + rootfs.getAbsolutePath()
                 + ". Vuelve al panel de inicio para instalarlo.'; exec /system/bin/sh";
             return createRawSession("/system/bin/sh", msgCmd, allocateSessionName("Debian 12 (Sin Root) #"), SessionKind.DEBIAN_PROOT, client);
         }
+        String prootShort = DebianUpgradeManager.shortDisplayName(
+            DebianUpgradeManager.inspectProotState(rootfs, 0L).prettyName);
+        String prootLabel = prootShort + " (Sin Root) #";
         try {
             boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
             script = ProotManager.installLauncherScript(this, noSeccomp);
@@ -360,10 +364,10 @@ public final class DebianTermService extends Service {
         } catch (java.io.IOException e) {
             String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
                 + "; exec /system/bin/sh";
-            return createRawSession("/system/bin/sh", errCmd, allocateSessionName("Debian 12 (Sin Root) #"), SessionKind.DEBIAN_PROOT, client);
+            return createRawSession("/system/bin/sh", errCmd, allocateSessionName(prootLabel), SessionKind.DEBIAN_PROOT, client);
         }
         String shCmd = "exec " + ChrootManager.shellQuote(script.getAbsolutePath());
-        return createRawSession("/system/bin/sh", shCmd, allocateSessionName("Debian 12 (Sin Root) #"), SessionKind.DEBIAN_PROOT, client);
+        return createRawSession("/system/bin/sh", shCmd, allocateSessionName(prootLabel), SessionKind.DEBIAN_PROOT, client);
     }
 
     public TerminalSession createDebianCommandSession(
@@ -505,7 +509,40 @@ public final class DebianTermService extends Service {
         String label,
         TerminalSessionClient client
     ) {
-        if (!isRootMode) {
+        return createDebianUpgradeSession(isRootMode, chrootPath, scriptPath, upgradeCmd, label, null, client);
+    }
+
+    public TerminalSession createDebianUpgradeSession(
+        boolean isRootMode,
+        String chrootPath,
+        String scriptPath,
+        String upgradeCmd,
+        String label,
+        String autoDeleteBackupPath,
+        TerminalSessionClient client
+    ) {
+        String sessionLabel = (label != null && !label.isEmpty())
+            ? label
+            : ("Actualizar Debian" + (isRootMode ? " (Root)" : " (Sin Root)"));
+
+        if (isRootMode) {
+            String suBin = ChrootManager.resolveWorkingSuPath();
+            String qSu = ChrootManager.shellQuote(suBin);
+            String runRootCmd = ChrootManager.buildRootExecCommand(chrootPath, scriptPath, upgradeCmd);
+            String runHostCmd = qSu + " -c " + ChrootManager.shellQuote(runRootCmd);
+
+            String qScript = ChrootManager.shellQuote(scriptPath);
+            String qChroot = ChrootManager.shellQuote(chrootPath);
+            String interactiveRootCmd =
+                "if [ -x " + qScript + " ]; then exec " + qScript + "; " +
+                "elif [ -x " + qChroot + "/bin/bash ]; then exec chroot " + qChroot + " /bin/bash -l; " +
+                "else exec /system/bin/sh; fi";
+            String interactiveHostCmd = qSu + " -c " + ChrootManager.shellQuote(interactiveRootCmd);
+
+            String wrapper = DebianUpgradeManager.buildHostUpgradeWrapperCommand(
+                runHostCmd, interactiveHostCmd, autoDeleteBackupPath, true, suBin);
+            return markRoot(createRawSession("/system/bin/sh", wrapper, sessionLabel, SessionKind.COMMAND, client), true);
+        } else {
             java.io.File rootfs = ProotManager.getRootfsDir(this);
             java.io.File dpkgDir = new java.io.File(rootfs, "var/lib/dpkg");
             java.io.File statusFile = new java.io.File(dpkgDir, "status");
@@ -516,18 +553,21 @@ public final class DebianTermService extends Service {
                 //noinspection ResultOfMethodCallIgnored
                 new java.io.File(dpkgDir, "available-old").delete();
             }
+            java.io.File script;
+            try {
+                boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
+                script = ProotManager.installLauncherScript(this, noSeccomp);
+            } catch (java.io.IOException e) {
+                String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
+                    + "; exec /system/bin/sh";
+                return markRoot(createRawSession("/system/bin/sh", errCmd, sessionLabel, SessionKind.COMMAND, client), false);
+            }
+            String qScript = ChrootManager.shellQuote(script.getAbsolutePath());
+            String runHostCmd = qScript + " -c " + ChrootManager.shellQuote(upgradeCmd);
+            String wrapper = DebianUpgradeManager.buildHostUpgradeWrapperCommand(
+                runHostCmd, qScript, autoDeleteBackupPath, false, null);
+            return markRoot(createRawSession("/system/bin/sh", wrapper, sessionLabel, SessionKind.COMMAND, client), false);
         }
-        String fullCmd = "(\n" + upgradeCmd + "\n)\n"
-            + "UPG_RC=$?\n"
-            + "if [ \"$UPG_RC\" -ne 0 ]; then\n"
-            + "    echo ''\n"
-            + "    echo \"⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.\"\n"
-            + "fi\n"
-            + "exec /bin/bash -l\n";
-        String sessionLabel = (label != null && !label.isEmpty())
-            ? label
-            : ("Actualizar Debian" + (isRootMode ? " (Root)" : " (Sin Root)"));
-        return createDebianCommandSession(isRootMode, chrootPath, scriptPath, fullCmd, sessionLabel, client);
     }
 
     public TerminalSession createAndroidRootSession(TerminalSessionClient client) {

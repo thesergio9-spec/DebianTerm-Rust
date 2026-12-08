@@ -3783,9 +3783,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final CheckBox cbBackup = new CheckBox(this);
         cbBackup.setText(isRootMode
             ? "Respaldar /root (.tar.gz) antes de actualizar"
-            : "Crear respaldo completo PRoot (.tar.gz) antes de actualizar");
+            : "Crear respaldo temporal PRoot (.tar.gz) antes de actualizar");
         cbBackup.setChecked(true);
         safetyBox.addView(cbBackup);
+
+        final CheckBox cbAutoCleanBackup = new CheckBox(this);
+        cbAutoCleanBackup.setText("Eliminar respaldo temporal automáticamente si termina sin errores");
+        cbAutoCleanBackup.setChecked(true);
+        safetyBox.addView(cbAutoCleanBackup);
 
         final CheckBox cbDisableRepos = new CheckBox(this);
         cbDisableRepos.setText("Pausar repos de terceros (sources.list.d) durante el salto");
@@ -3805,9 +3810,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final Runnable refreshVisibility = () -> {
             boolean isRelease = rbRelease != null && rbRelease.isChecked();
             cbBackup.setVisibility(isRelease ? View.VISIBLE : View.GONE);
+            cbAutoCleanBackup.setVisibility(isRelease && cbBackup.isChecked() ? View.VISIBLE : View.GONE);
             cbDisableRepos.setVisibility(isRelease && !state.thirdPartyRepoFiles.isEmpty() ? View.VISIBLE : View.GONE);
         };
         modeGroup.setOnCheckedChangeListener((g, id) -> refreshVisibility.run());
+        cbBackup.setOnCheckedChangeListener((btn, checked) -> refreshVisibility.run());
         refreshVisibility.run();
 
         ScrollView scroll = new ScrollView(this);
@@ -3819,6 +3826,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             .setPositiveButton("Iniciar actualización", (d, w) -> {
                 final boolean isRelease = rbRelease != null && rbRelease.isChecked();
                 final boolean doBackup = isRelease && cbBackup.isChecked();
+                final boolean autoCleanBackup = doBackup && cbAutoCleanBackup.isChecked();
                 final boolean disableThirdParty = isRelease && cbDisableRepos.isChecked();
 
                 if (isRelease && !state.hasEnoughSpaceForRelease()) {
@@ -3829,11 +3837,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                             + " (disponibles: " + BackupManager.formatByteSize(state.freeStorageBytes)
                             + ").\n\n¿Continuar de todas formas?")
                         .setPositiveButton("Continuar", (d2, w2) ->
-                            proceedWithDebianUpgrade(isRootMode, state, true, doBackup, disableThirdParty))
+                            proceedWithDebianUpgrade(isRootMode, state, true, doBackup, autoCleanBackup, disableThirdParty))
                         .setNegativeButton("Cancelar", null)
                         .show();
                 } else {
-                    proceedWithDebianUpgrade(isRootMode, state, isRelease, doBackup, disableThirdParty);
+                    proceedWithDebianUpgrade(isRootMode, state, isRelease, doBackup, autoCleanBackup, disableThirdParty);
                 }
             })
             .setNegativeButton("Cancelar", null)
@@ -3845,6 +3853,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final DebianUpgradeManager.UpgradeState state,
         final boolean isReleaseUpgrade,
         final boolean doBackupFirst,
+        final boolean autoCleanBackupOnSuccess,
         final boolean disableThirdPartyRepos
     ) {
         final String upgradeCmd = isReleaseUpgrade
@@ -3857,7 +3866,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             : ("Actualizar paquetes" + (isRootMode ? " (Root)" : " (PRoot)"));
 
         if (!doBackupFirst) {
-            startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel);
+            startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel, null);
             return;
         }
 
@@ -3925,10 +3934,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         .show();
                     return;
                 }
+                String cleanPath = (autoCleanBackupOnSuccess && res.outputFile != null)
+                    ? res.outputFile.getAbsolutePath()
+                    : null;
                 Toast.makeText(MainActivity.this,
-                    "✓ Respaldo guardado (" + BackupManager.formatByteSize(res.archiveBytes) + "). Iniciando actualización...",
+                    "✓ Respaldo guardado (" + BackupManager.formatByteSize(res.archiveBytes)
+                        + "). Iniciando actualización...",
                     Toast.LENGTH_LONG).show();
-                startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel);
+                startDebianUpgradeInTerminal(isRootMode, upgradeCmd, sessionLabel, cleanPath);
             });
         });
     }
@@ -3936,7 +3949,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     private void startDebianUpgradeInTerminal(
         boolean isRootMode,
         String upgradeCmd,
-        String sessionLabel
+        String sessionLabel,
+        String autoDeleteBackupPath
     ) {
         if (mService == null) {
             Toast.makeText(this, "Servicio de terminal iniciando, inténtalo de nuevo.", Toast.LENGTH_SHORT).show();
@@ -3949,6 +3963,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             mSettings.getEntryScriptPath(),
             upgradeCmd,
             sessionLabel,
+            autoDeleteBackupPath,
             this
         );
         switchToSession(session);

@@ -116,6 +116,11 @@ public final class ChrootManager {
         }
     }
 
+    public static String getCachedDebianPrettyName() {
+        ChrootStatus st = sCachedStatus;
+        return (st != null && st.debianPrettyName != null) ? st.debianPrettyName : "";
+    }
+
     private static List<String> buildSuCandidateList(String preferredFirst) {
         return buildSuCandidateList(preferredFirst, System.getenv("PATH"));
     }
