@@ -24,6 +24,7 @@ public final class ChrootManager {
 
     private static final String[] SU_CANDIDATES = {
         "/debug_ramdisk/su",
+        "/product/bin/su",
         "/system/bin/su",
         "/system/xbin/su",
         "/sbin/su",

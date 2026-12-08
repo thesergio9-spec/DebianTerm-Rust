@@ -620,8 +620,10 @@ public final class RootContainerManager {
             "            mount -t proc proc \"$_ch/proc\" >/dev/null 2>&1 || true\n" +
             "            if [ \"$_m\" = \"exec\" ]; then\n" +
             "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /bin/bash -lc \"$_c\"\n" +
+            "            elif [ -t 0 ] && [ -x \"$_ch/usr/bin/setsid\" ]; then\n" +
+            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /usr/bin/setsid -w -c /bin/bash -lc \"cd /root 2>/dev/null || true; exec /bin/bash -l\"\n" +
             "            else\n" +
-            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /bin/bash -l\n" +
+            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /bin/bash -lc \"cd /root 2>/dev/null || true; exec /bin/bash -l\"\n" +
             "            fi\n" +
             "        ' _ \"$CHROOT\" \"$CONTAINER_HOST\" \"$_mode\" \"$_cmd\" \"${TERM:-xterm-256color}\"\n" +
             "        return $?\n" +

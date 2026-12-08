@@ -3306,7 +3306,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         RootContainerManager.ContainerSpec activeRoot = mSettings.getActiveRootContainer();
         if (!activeRoot.isDefaultLegacy) {
-            startContainerInstallWithProgress(activeRoot, null);
+            startContainerInstallWithProgress(activeRoot, null, null);
         } else {
             confirmStorageAndStartInstall(true, TerminalSettings.DEFAULT_DEBIAN_RELEASE,
                 mSettings.getChrootPath(), mSettings.getEntryScriptPath());
@@ -3611,7 +3611,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Toast.makeText(this, "Se requiere acceso root (Magisk / KernelSU) para crear contenedores.", Toast.LENGTH_LONG).show();
                 return;
             }
-            showCreateContainerDialog(() -> {
+            showCreateContainerDialog(dlgRef[0], () -> {
                 if (refreshHolder[0] != null) refreshHolder[0].run();
             });
         });
@@ -3774,7 +3774,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             });
         } else {
             openBtn = makeActionButton("⬇ Instalar Debian", "#238636", v ->
-                startContainerInstallWithProgress(spec, onRefresh));
+                startContainerInstallWithProgress(spec, parentDialog, onRefresh));
         }
 
         Button actionsBtn = makeActionButton("⚙ Acciones", "#21262D", v ->
@@ -3870,11 +3870,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     new AlertDialog.Builder(this)
                         .setTitle("Reinstalar '" + spec.name + "'")
                         .setMessage("Esto sobrescribirá el contenido actual de '" + spec.name + "'.\n\n¿Continuar?")
-                        .setPositiveButton("Sí, reinstalar", (d, w) -> startContainerInstallWithProgress(spec, onRefresh))
+                        .setPositiveButton("Sí, reinstalar", (d, w) -> startContainerInstallWithProgress(spec, parentDialog, onRefresh))
                         .setNegativeButton("Cancelar", null)
                         .show();
                 } else {
-                    startContainerInstallWithProgress(spec, onRefresh);
+                    startContainerInstallWithProgress(spec, parentDialog, onRefresh);
                 }
             });
 
@@ -3894,7 +3894,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             .show();
     }
 
-    private void showCreateContainerDialog(final Runnable onCreated) {
+    private void showCreateContainerDialog(final AlertDialog parentDialog, final Runnable onCreated) {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(14), dp(18), dp(10));
@@ -4039,7 +4039,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 if (activeSwitch.isChecked()) {
                     mSettings.setActiveRootContainerId(spec.id);
                 }
-                startContainerInstallWithProgress(spec, onCreated);
+                startContainerInstallWithProgress(spec, parentDialog, onCreated);
             })
             .setNegativeButton("Cancelar", null)
             .show();
@@ -4047,6 +4047,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void startContainerInstallWithProgress(
         final RootContainerManager.ContainerSpec spec,
+        final AlertDialog parentDialog,
         final Runnable onCompleted
     ) {
         LinearLayout layout = new LinearLayout(this);
@@ -4131,6 +4132,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     btn.setText("▶ Abrir " + spec.name);
                     btn.setOnClickListener(v -> {
                         dlg.dismiss();
+                        if (parentDialog != null && parentDialog.isShowing()) {
+                            parentDialog.dismiss();
+                        }
                         openNewRootContainerSession(spec);
                     });
                 } else {
