@@ -80,7 +80,8 @@ public final class BootReceiver extends BroadcastReceiver {
         StringBuilder sb = new StringBuilder();
         sb.append("mkdir -p /root/.debianterm/boot /root/.debianterm/logs 2>/dev/null || true\n");
         sb.append("LOG_FILE=\"/root/.debianterm/logs/boot-$(date +%Y%m%d-%H%M%S 2>/dev/null || echo latest).log\"\n");
-        sb.append("echo \"=== DebianTerm Autoarranque ($(date 2>/dev/null || true)) ===\" > \"$LOG_FILE\"\n");
+        sb.append("echo \"=== DebianTerm ").append(AppI18n.tr("Autoarranque", "Autostart"))
+            .append(" ($(date 2>/dev/null || true)) ===\" > \"$LOG_FILE\"\n");
         sb.append("BOOT_RC=0\n");
 
         if (hasExecutableLines(body)) {
@@ -94,7 +95,7 @@ public final class BootReceiver extends BroadcastReceiver {
 
         sb.append("for _bf in /root/.debianterm/boot/*; do\n");
         sb.append("    if [ -f \"$_bf\" ]; then\n");
-        sb.append("        echo \"-> Ejecutando $_bf\" >> \"$LOG_FILE\"\n");
+        sb.append("        echo \"-> ").append(AppI18n.tr("Ejecutando", "Running")).append(" $_bf\" >> \"$LOG_FILE\"\n");
         sb.append("        if [ -x \"$_bf\" ]; then\n");
         sb.append("            \"$_bf\" >> \"$LOG_FILE\" 2>&1 || BOOT_RC=$?\n");
         sb.append("        else\n");
@@ -102,9 +103,10 @@ public final class BootReceiver extends BroadcastReceiver {
         sb.append("        fi\n");
         sb.append("    fi\n");
         sb.append("done\n");
-        sb.append("echo \"=== Autoarranque finalizado (exit=$BOOT_RC) ===\" >> \"$LOG_FILE\"\n");
+        sb.append("echo \"=== ").append(AppI18n.tr("Autoarranque finalizado", "Autostart finished"))
+            .append(" (exit=$BOOT_RC) ===\" >> \"$LOG_FILE\"\n");
         sb.append("cat \"$LOG_FILE\" 2>/dev/null || true\n");
-        sb.append("echo \"Log guardado en: $LOG_FILE\"\n");
+        sb.append("echo \"").append(AppI18n.tr("Log guardado en: ", "Log saved to: ")).append("$LOG_FILE\"\n");
 
         if (keepShellAlive) {
             sb.append("exec /bin/bash -l\n");

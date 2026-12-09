@@ -337,7 +337,7 @@ public final class ChrootManager {
         if (timedOut.get()) {
             exitCode = 124;
             if (!stderr.isEmpty()) stderr += "\n";
-            stderr += "Timeout after " + timeoutSec + "s";
+            stderr += AppI18n.trf("Tiempo agotado tras %ds", "Timeout after %ds", timeoutSec);
         }
         return new ExecResult(exitCode, stdout, stderr);
     }
@@ -404,7 +404,7 @@ public final class ChrootManager {
         sb.append("  if [ -x \"$C/usr/bin/Xtigervnc\" ] || [ -x \"$C/usr/bin/Xvnc\" ]; then echo 'DESK_VNC=1'; fi\n");
         sb.append("elif [ -n \"$IMG\" ] && [ -f \"$IMG\" ]; then\n");
         sb.append("  echo 'ROOTFS=1'\n");
-        sb.append("  echo 'PRETTY=Debian (.img ext4 — detenido)'\n");
+        sb.append("  echo ").append(shellQuote("PRETTY=" + AppI18n.tr("Debian (.img ext4 — detenido)", "Debian (.img ext4 — stopped)"))).append('\n');
         sb.append("else\n");
         sb.append("  echo 'ROOTFS=0'\n");
         sb.append("fi\n");
@@ -610,7 +610,7 @@ public final class ChrootManager {
             "        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
             "        chroot " + qChroot + " /bin/bash -lc " + qInner + "\n" +
             "else\n" +
-            "    echo " + shellQuote("Chroot Debian no encontrado en " + cleanPath) + "\n" +
+            "    echo " + shellQuote(AppI18n.tr("Chroot Debian no encontrado en ", "Debian chroot not found at ") + cleanPath) + "\n" +
             "    exit 1\n" +
             "fi\n";
     }
@@ -823,7 +823,7 @@ public final class ChrootManager {
             "    umount \"$tgt\" 2>/dev/null || umount -l \"$tgt\" 2>/dev/null || true; " +
             "  fi; " +
             "done; " +
-            "echo 'Desmontaje completado.'";
+            "echo " + shellQuote(AppI18n.tr("Desmontaje completado.", "Unmount completed."));
         ExecResult res = execWithBinary(suBin, true, cmd, 20);
         invalidateStatusCache();
         return res;

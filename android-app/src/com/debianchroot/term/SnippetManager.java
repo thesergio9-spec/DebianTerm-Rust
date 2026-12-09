@@ -26,12 +26,12 @@ public final class SnippetManager {
 
     public static List<Snippet> getDefaultSnippets() {
         List<Snippet> list = new ArrayList<>();
-        list.add(new Snippet("apt_update", "Actualizar Debian (apt)", "apt update && apt upgrade -y", true));
-        list.add(new Snippet("sys_usage", "Disco y memoria RAM", "df -h && free -h", true));
-        list.add(new Snippet("net_ip", "Red e IPs locales", "ip -brief addr", true));
-        list.add(new Snippet("top_mem", "Procesos por memoria", "ps aux --sort=-%mem | head -n 15", true));
-        list.add(new Snippet("setup_stor", "Configurar /sdcard", "setup-storage", true));
-        list.add(new Snippet("apt_inst", "Instalar paquete apt...", "apt install -y ", false));
+        list.add(new Snippet("apt_update", AppI18n.tr("Actualizar Debian (apt)", "Update Debian (apt)"), "apt update && apt upgrade -y", true));
+        list.add(new Snippet("sys_usage", AppI18n.tr("Disco y memoria RAM", "Disk & RAM usage"), "df -h && free -h", true));
+        list.add(new Snippet("net_ip", AppI18n.tr("Red e IPs locales", "Network & local IPs"), "ip -brief addr", true));
+        list.add(new Snippet("top_mem", AppI18n.tr("Procesos por memoria", "Top processes by memory"), "ps aux --sort=-%mem | head -n 15", true));
+        list.add(new Snippet("setup_stor", AppI18n.tr("Configurar /sdcard", "Set up /sdcard"), "setup-storage", true));
+        list.add(new Snippet("apt_inst", AppI18n.tr("Instalar paquete apt...", "Install apt package..."), "apt install -y ", false));
         return list;
     }
 

@@ -133,11 +133,11 @@ public final class SystemRequirements {
             : ("Android " + androidVersion + " (API " + apiLevel + ")");
         items.add(new CheckItem(
             "os",
-            "Sistema Android",
+            AppI18n.tr("Sistema Android", "Android System"),
             verLabel,
             apiLevel >= MIN_API_LEVEL
-                ? "Compatible (mínimo Android 7.0 / API 24)"
-                : "Requiere al menos Android 7.0 (API 24)",
+                ? AppI18n.tr("Compatible (mínimo Android 7.0 / API 24)", "Compatible (minimum Android 7.0 / API 24)")
+                : AppI18n.tr("Requiere al menos Android 7.0 (API 24)", "Requires at least Android 7.0 (API 24)"),
             osStatus
         ));
 
@@ -147,18 +147,23 @@ public final class SystemRequirements {
         String abiDetail;
         if ("arm64-v8a".equals(primaryAbi)) {
             abiStatus = Status.PASS;
-            abiDetail = "Arquitectura nativa 64-bit recomendada";
+            abiDetail = AppI18n.tr("Arquitectura nativa 64-bit recomendada", "Recommended native 64-bit architecture");
         } else if ("armeabi-v7a".equals(primaryAbi) || "x86_64".equals(primaryAbi) || "x86".equals(primaryAbi)) {
             abiStatus = Status.WARN;
-            abiDetail = "Soporte secundario (" + debArch + "); binarios PRoot empaquetados para ARM/ARM64";
+            abiDetail = AppI18n.trf(
+                "Soporte secundario (%s); binarios PRoot empaquetados para ARM/ARM64",
+                "Secondary support (%s); bundled PRoot binaries target ARM/ARM64",
+                debArch
+            );
         } else {
             abiStatus = Status.FAIL;
-            abiDetail = "ABI no soportada para Debian 12 Chroot/PRoot";
+            abiDetail = AppI18n.tr("ABI no soportada para Debian 12 Chroot/PRoot", "Unsupported ABI for Debian 12 Chroot/PRoot");
         }
         items.add(new CheckItem(
             "abi",
-            "Arquitectura CPU",
-            (primaryAbi == null || primaryAbi.isEmpty() ? "desconocida" : primaryAbi) + " → Debian " + debArch,
+            AppI18n.tr("Arquitectura CPU", "CPU Architecture"),
+            (primaryAbi == null || primaryAbi.isEmpty() ? AppI18n.tr("desconocida", "unknown") : primaryAbi)
+                + " → Debian " + debArch,
             abiDetail,
             abiStatus
         ));
@@ -168,18 +173,18 @@ public final class SystemRequirements {
         String ramDetail;
         if (totalRamMb >= RECOMMENDED_RAM_MB) {
             ramStatus = Status.PASS;
-            ramDetail = "Memoria óptima para apt, compilación y sesiones CLI";
+            ramDetail = AppI18n.tr("Memoria óptima para apt, compilación y sesiones CLI", "Optimal memory for apt, builds, and CLI sessions");
         } else if (totalRamMb >= MIN_RAM_MB) {
             ramStatus = Status.WARN;
-            ramDetail = "Memoria justa (< 2 GB); se recomienda evitar compilaciones pesadas";
+            ramDetail = AppI18n.tr("Memoria justa (< 2 GB); se recomienda evitar compilaciones pesadas", "Tight memory (< 2 GB); avoid heavy compilations");
         } else {
             ramStatus = Status.FAIL;
-            ramDetail = "Inferior al mínimo recomendado de 512 MB";
+            ramDetail = AppI18n.tr("Inferior al mínimo recomendado de 512 MB", "Below the 512 MB recommended minimum");
         }
         items.add(new CheckItem(
             "ram",
-            "Memoria RAM",
-            totalRamMb + " MB totales (" + availRamMb + " MB libres)",
+            AppI18n.tr("Memoria RAM", "RAM Memory"),
+            AppI18n.trf("%d MB totales (%d MB libres)", "%d MB total (%d MB free)", totalRamMb, availRamMb),
             ramDetail,
             ramStatus
         ));
@@ -189,20 +194,26 @@ public final class SystemRequirements {
         String storageDetail;
         if (freeStorageMb >= RECOMMENDED_STORAGE_MB) {
             storageStatus = Status.PASS;
-            storageDetail = "Espacio suficiente para rootfs base y paquetes Debian 12";
+            storageDetail = AppI18n.tr("Espacio suficiente para rootfs base y paquetes Debian 12", "Enough space for base rootfs and Debian 12 packages");
         } else if (freeStorageMb >= MIN_STORAGE_FOR_INSTALL_MB) {
             storageStatus = Status.WARN;
-            storageDetail = "Espacio justo (mínimo 800 MB; recomendado ≥ 1.5 GB)";
+            storageDetail = AppI18n.tr("Espacio justo (mínimo 800 MB; recomendado ≥ 1.5 GB)", "Tight storage (minimum 800 MB; recommended ≥ 1.5 GB)");
         } else {
             storageStatus = Status.FAIL;
             storageDetail = anyRootfsAlreadyInstalled
-                ? "Menos de 800 MB libres para nueva instalación (un Debian ya instalado sigue funcionando)"
-                : "Se requieren al menos 800 MB libres para descargar y extraer Debian 12";
+                ? AppI18n.tr(
+                    "Menos de 800 MB libres para nueva instalación (un Debian ya instalado sigue funcionando)",
+                    "Less than 800 MB free for a new install (an already installed Debian keeps working)"
+                )
+                : AppI18n.tr(
+                    "Se requieren al menos 800 MB libres para descargar y extraer Debian 12",
+                    "At least 800 MB free is required to download and extract Debian 12"
+                );
         }
         items.add(new CheckItem(
             "storage",
-            "Almacenamiento interno",
-            formatMb(freeStorageMb) + " libres / " + formatMb(totalStorageMb),
+            AppI18n.tr("Almacenamiento interno", "Internal Storage"),
+            AppI18n.trf("%s libres / %s", "%s free / %s", formatMb(freeStorageMb), formatMb(totalStorageMb)),
             storageDetail,
             storageStatus
         ));
@@ -213,43 +224,54 @@ public final class SystemRequirements {
         String netDetail;
         if (hasNetwork && mirrorReachable) {
             netStatus = Status.PASS;
-            netVal = "Conectado • Mirror LXC OK";
-            netDetail = "Acceso verificado a images.linuxcontainers.org";
+            netVal = AppI18n.tr("Conectado • Mirror LXC OK", "Connected • LXC Mirror OK");
+            netDetail = AppI18n.tr("Acceso verificado a images.linuxcontainers.org", "Verified access to images.linuxcontainers.org");
         } else if (hasNetwork) {
             netStatus = Status.WARN;
-            netVal = "Con red • Mirror sin respuesta";
-            netDetail = "No se pudo contactar images.linuxcontainers.org (necesario solo al instalar)";
+            netVal = AppI18n.tr("Con red • Mirror sin respuesta", "Online • Mirror unreachable");
+            netDetail = AppI18n.tr(
+                "No se pudo contactar images.linuxcontainers.org (necesario solo al instalar)",
+                "Could not reach images.linuxcontainers.org (only needed during installation)"
+            );
         } else {
             netStatus = Status.WARN;
-            netVal = "Sin conexión";
-            netDetail = "Necesitarás internet para descargar Debian 12 por primera vez";
+            netVal = AppI18n.tr("Sin conexión", "Offline");
+            netDetail = AppI18n.tr(
+                "Necesitarás internet para descargar Debian 12 por primera vez",
+                "Internet is required to download Debian 12 for the first time"
+            );
         }
-        items.add(new CheckItem("network", "Red y Repositorio", netVal, netDetail, netStatus));
+        items.add(new CheckItem("network", AppI18n.tr("Red y Repositorio", "Network & Repository"), netVal, netDetail, netStatus));
 
         // 6. Root (Path 1)
         Status rootStatusEnum = hasRoot ? Status.PASS : Status.INFO;
         String rootVal = hasRoot
-            ? "Detectado (" + (suPath == null || suPath.isEmpty() ? "su" : suPath) + ")"
-            : "No detectado";
+            ? AppI18n.trf("Detectado (%s)", "Detected (%s)", (suPath == null || suPath.isEmpty() ? "su" : suPath))
+            : AppI18n.tr("No detectado", "Not detected");
         String rootDetail;
         if (hasRoot) {
             rootDetail = (suVersion != null && !suVersion.isEmpty())
-                ? "Camino 1 (Chroot nativo) habilitado • " + suVersion
-                : "Camino 1 (Chroot nativo) habilitado";
+                ? AppI18n.tr("Camino 1 (Chroot nativo) habilitado • ", "Path 1 (Native Chroot) enabled • ") + suVersion
+                : AppI18n.tr("Camino 1 (Chroot nativo) habilitado", "Path 1 (Native Chroot) enabled");
         } else {
-            rootDetail = "Sin root usarás el Camino 2 (PRoot integrado); si usas Magisk/KernelSU concede permiso";
+            rootDetail = AppI18n.tr(
+                "Sin root usarás el Camino 2 (PRoot integrado); si usas Magisk/KernelSU concede permiso",
+                "Without root you will use Path 2 (built-in PRoot); if using Magisk/KernelSU, grant permission"
+            );
         }
-        items.add(new CheckItem("root", "Camino 1: Acceso Root (su)", rootVal, rootDetail, rootStatusEnum));
+        items.add(new CheckItem("root", AppI18n.tr("Camino 1: Acceso Root (su)", "Path 1: Root Access (su)"), rootVal, rootDetail, rootStatusEnum));
 
         // 7. PRoot Engine (Path 2)
         Status prootCheckStatus = prootBinariesReady ? Status.PASS : Status.FAIL;
         items.add(new CheckItem(
             "proot",
-            "Camino 2: Motor PRoot",
-            prootBinariesReady ? "Integrado en APK" : "No disponible",
+            AppI18n.tr("Camino 2: Motor PRoot", "Path 2: PRoot Engine"),
             prootBinariesReady
-                ? "Listo para instalar y ejecutar Debian 12 sin root"
-                : "Falta binario libproot.so para la arquitectura del dispositivo",
+                ? AppI18n.tr("Integrado en APK", "Bundled in APK")
+                : AppI18n.tr("No disponible", "Unavailable"),
+            prootBinariesReady
+                ? AppI18n.tr("Listo para instalar y ejecutar Debian 12 sin root", "Ready to install and run rootless Debian 12")
+                : AppI18n.tr("Falta binario libproot.so para la arquitectura del dispositivo", "Missing libproot.so binary for this device architecture"),
             prootCheckStatus
         ));
 
@@ -347,76 +369,102 @@ public final class SystemRequirements {
         if (deskSt.builtInX11Available) {
             fullItems.add(new CheckItem(
                 "gui",
-                "Modo Gráfico (Integrado)",
-                "X11 Nativo (60 FPS) + VNC",
-                "Motor X11 nativo (Lorie) y visor VNC integrados — sin apps externas",
+                AppI18n.tr("Modo Gráfico (Integrado)", "Graphical Mode (Built-in)"),
+                AppI18n.tr("X11 Nativo (60 FPS) + VNC", "Native X11 (60 FPS) + VNC"),
+                AppI18n.tr(
+                    "Motor X11 nativo (Lorie) y visor VNC integrados — sin apps externas",
+                    "Built-in native X11 (Lorie) engine and VNC viewer — no external apps needed"
+                ),
                 Status.PASS
             ));
         } else if (deskSt.termuxX11Installed) {
             fullItems.add(new CheckItem(
                 "gui",
-                "Modo Gráfico (Híbrido)",
+                AppI18n.tr("Modo Gráfico (Híbrido)", "Graphical Mode (Hybrid)"),
                 "Termux:X11 v" + deskSt.termuxX11Version + " + VNC",
-                "Visor VNC integrado y aceleración Termux:X11 detectados",
+                AppI18n.tr(
+                    "Visor VNC integrado y aceleración Termux:X11 detectados",
+                    "Built-in VNC viewer and Termux:X11 acceleration detected"
+                ),
                 Status.PASS
             ));
         } else {
             fullItems.add(new CheckItem(
                 "gui",
-                "Modo Gráfico (Híbrido)",
-                "Visor VNC listo (Termux:X11 opcional)",
-                "VNC integrado disponible ya; puedes descargar Termux:X11 APK para 60 FPS",
+                AppI18n.tr("Modo Gráfico (Híbrido)", "Graphical Mode (Hybrid)"),
+                AppI18n.tr("Visor VNC listo (Termux:X11 opcional)", "VNC viewer ready (Termux:X11 optional)"),
+                AppI18n.tr(
+                    "VNC integrado disponible ya; puedes descargar Termux:X11 APK para 60 FPS",
+                    "Built-in VNC available now; you can download Termux:X11 APK for 60 FPS"
+                ),
                 Status.INFO
             ));
         }
         if (ignoringDoze && notifOk) {
             fullItems.add(new CheckItem(
                 "power",
-                "Segundo plano y Wake Lock",
-                "Sin restricciones • Notif. OK",
-                "Excluida de Doze y notificaciones activas para mantener CPU/Wi-Fi en segundo plano",
+                AppI18n.tr("Segundo plano y Wake Lock", "Background & Wake Lock"),
+                AppI18n.tr("Sin restricciones • Notif. OK", "Unrestricted • Notif. OK"),
+                AppI18n.tr(
+                    "Excluida de Doze y notificaciones activas para mantener CPU/Wi-Fi en segundo plano",
+                    "Excluded from Doze with active notifications to keep CPU/Wi-Fi alive in the background"
+                ),
                 Status.PASS
             ));
         } else {
             fullItems.add(new CheckItem(
                 "power",
-                "Segundo plano y Wake Lock",
-                (ignoringDoze ? "Sin Doze" : "Optimizada (Doze)") + " • " + (notifOk ? "Notif. OK" : "Notif. bloqueadas"),
-                "Para evitar cortes al apagar la pantalla, desactiva la optimización de batería y activa notificaciones.",
+                AppI18n.tr("Segundo plano y Wake Lock", "Background & Wake Lock"),
+                (ignoringDoze ? AppI18n.tr("Sin Doze", "No Doze") : AppI18n.tr("Optimizada (Doze)", "Optimized (Doze)"))
+                    + " • "
+                    + (notifOk ? AppI18n.tr("Notif. OK", "Notif. OK") : AppI18n.tr("Notif. bloqueadas", "Notif. blocked")),
+                AppI18n.tr(
+                    "Para evitar cortes al apagar la pantalla, desactiva la optimización de batería y activa notificaciones.",
+                    "To prevent disconnects when the screen turns off, disable battery optimization and enable notifications."
+                ),
                 Status.WARN
             ));
         }
         if (storageGranted) {
             fullItems.add(new CheckItem(
                 "shared_storage",
-                "Almacenamiento compartido (/sdcard)",
-                "Concedido (PRoot + Root OK)",
-                "Acceso completo a /sdcard y ~/storage listo para Camino 1 y Camino 2",
+                AppI18n.tr("Almacenamiento compartido (/sdcard)", "Shared Storage (/sdcard)"),
+                AppI18n.tr("Concedido (PRoot + Root OK)", "Granted (PRoot + Root OK)"),
+                AppI18n.tr(
+                    "Acceso completo a /sdcard y ~/storage listo para Camino 1 y Camino 2",
+                    "Full access to /sdcard and ~/storage ready for Path 1 and Path 2"
+                ),
                 Status.PASS
             ));
         } else if (report.hasRoot) {
             fullItems.add(new CheckItem(
                 "shared_storage",
-                "Almacenamiento compartido (/sdcard)",
-                "Root OK • Sin permiso PRoot",
-                "Camino 1 (Root) ya monta /sdcard; usa setup-storage si quieres /sdcard en Camino 2 (Sin Root)",
+                AppI18n.tr("Almacenamiento compartido (/sdcard)", "Shared Storage (/sdcard)"),
+                AppI18n.tr("Root OK • Sin permiso PRoot", "Root OK • No PRoot permission"),
+                AppI18n.tr(
+                    "Camino 1 (Root) ya monta /sdcard; usa setup-storage si quieres /sdcard en Camino 2 (Sin Root)",
+                    "Path 1 (Root) already mounts /sdcard; use setup-storage if you want /sdcard in Path 2 (Rootless)"
+                ),
                 Status.INFO
             ));
         } else {
             fullItems.add(new CheckItem(
                 "shared_storage",
-                "Almacenamiento compartido (/sdcard)",
-                "Pendiente (setup-storage)",
-                "Concede acceso a archivos para leer y escribir /sdcard y ~/storage en Camino 2 (Sin Root)",
+                AppI18n.tr("Almacenamiento compartido (/sdcard)", "Shared Storage (/sdcard)"),
+                AppI18n.tr("Pendiente (setup-storage)", "Pending (setup-storage)"),
+                AppI18n.tr(
+                    "Concede acceso a archivos para leer y escribir /sdcard y ~/storage en Camino 2 (Sin Root)",
+                    "Grant file access to read and write /sdcard and ~/storage in Path 2 (Rootless)"
+                ),
                 Status.WARN
             ));
         }
         if (!phantomSt.affectedApi) {
             fullItems.add(new CheckItem(
                 "phantom",
-                "Procesos en segundo plano (Phantom)",
+                AppI18n.tr("Procesos en segundo plano (Phantom)", "Background Processes (Phantom)"),
                 phantomSt.summary,
-                "Tu versión de Android no tiene Phantom Process Killer.",
+                AppI18n.tr("Tu versión de Android no tiene Phantom Process Killer.", "Your Android version does not have Phantom Process Killer."),
                 Status.PASS
             ));
         } else if (phantomSt.knownMitigated) {
@@ -424,7 +472,10 @@ public final class SystemRequirements {
                 "phantom",
                 "Phantom Process Killer (Android 12+)",
                 phantomSt.summary,
-                "Protegido contra cierres inesperados (signal 9) en sesiones largas y PRoot.",
+                AppI18n.tr(
+                    "Protegido contra cierres inesperados (signal 9) en sesiones largas y PRoot.",
+                    "Protected against unexpected kills (signal 9) in long sessions and PRoot."
+                ),
                 Status.PASS
             ));
         } else {
@@ -433,8 +484,14 @@ public final class SystemRequirements {
                 "Phantom Process Killer (Android 12+)",
                 phantomSt.summary,
                 report.hasRoot
-                    ? "Puede matar procesos con signal 9. Pulsa 'Corregir Phantom Killer' para desactivarlo con root."
-                    : "Puede matar sesiones PRoot con signal 9. Pulsa el botón de abajo para desactivarlo en Opciones de desarrollador o ADB.",
+                    ? AppI18n.tr(
+                        "Puede matar procesos con signal 9. Pulsa 'Corregir Phantom Killer' para desactivarlo con root.",
+                        "Can kill processes with signal 9. Tap 'Fix Phantom Killer' to disable it with root."
+                    )
+                    : AppI18n.tr(
+                        "Puede matar sesiones PRoot con signal 9. Pulsa el botón de abajo para desactivarlo en Opciones de desarrollador o ADB.",
+                        "Can kill PRoot sessions with signal 9. Tap the button below to disable it in Developer Options or via ADB."
+                    ),
                 Status.WARN
             ));
         }

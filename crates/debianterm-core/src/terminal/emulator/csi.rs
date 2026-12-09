@@ -103,6 +103,9 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
                 let rows = self.rows;
                 match mode {
                     0 => {
+                        if cr + 1 < rows {
+                            self.mark_destructive_erase();
+                        }
                         self.active_screen_mut().block_set(cc, cr as i32, cols - cc, 1, ' ' as u32, st);
                         if cr + 1 < rows {
                             self.active_screen_mut().block_set(0, cr as i32 + 1, cols, rows - (cr + 1), ' ' as u32, st);

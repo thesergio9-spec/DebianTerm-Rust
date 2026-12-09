@@ -143,7 +143,8 @@ pub extern "system" fn Java_com_debianchroot_term_RustBridge_nativeTermGetState(
             | (i32::from(emu.is_keypad_application_mode()) << 5)
             | (i32::from(emu.is_mouse_tracking_active()) << 6)
             | (i32::from(emu.is_cursor_enabled()) << 7)
-            | (i32::from(emu.is_sixel_enabled()) << 8);
+            | (i32::from(emu.is_sixel_enabled()) << 8)
+            | (i32::from(emu.is_erase_settle_active()) << 9);
         [
             emu.get_cursor_row() as jint,
             emu.get_cursor_col() as jint,

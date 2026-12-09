@@ -88,7 +88,7 @@ public final class RootContainerManager {
                 return useNamespaces ? "IMG ext4 • NS" : "IMG ext4";
             }
             if (isDefaultLegacy) {
-                return "Chroot principal";
+                return AppI18n.tr("Chroot principal", "Primary chroot");
             }
             return useNamespaces ? "DIR • NS" : "DIR";
         }
@@ -123,7 +123,7 @@ public final class RootContainerManager {
                 : normalizePath(entryScriptPath);
             return new ContainerSpec(
                 DEFAULT_LEGACY_ID,
-                "Sistema principal",
+                AppI18n.tr("Sistema principal", "Main system"),
                 TYPE_DIR,
                 TerminalSettings.DEFAULT_DEBIAN_RELEASE,
                 cleanRoot,
@@ -296,7 +296,7 @@ public final class RootContainerManager {
     }
 
     public static String formatSizeMb(int sizeMb) {
-        if (sizeMb <= 0) return "Dinámico";
+        if (sizeMb <= 0) return AppI18n.tr("Dinámico", "Dynamic");
         if (sizeMb % 1024 == 0) {
             return (sizeMb / 1024) + " GB";
         }
@@ -501,7 +501,7 @@ public final class RootContainerManager {
             "mount_image_if_needed() {\n" +
             "    [ \"$IS_IMAGE\" -eq 1 ] || return 0\n" +
             "    if [ ! -f \"$IMAGE_PATH\" ]; then\n" +
-            "        echo \"Error: imagen .img no encontrada: $IMAGE_PATH\" >&2\n" +
+            "        echo \"" + AppI18n.tr("Error: imagen .img no encontrada: $IMAGE_PATH", "Error: .img image not found: $IMAGE_PATH") + "\" >&2\n" +
             "        return 1\n" +
             "    fi\n" +
             "    mkdir -p \"$CHROOT\" 2>/dev/null || true\n" +
@@ -526,7 +526,10 @@ public final class RootContainerManager {
             "        run_mount -o rw \"$_dev\" \"$CHROOT\" 2>/dev/null && return 0\n" +
             "    fi\n" +
             "    run_mount -t ext4 -o loop,rw,noatime \"$IMAGE_PATH\" \"$CHROOT\" 2>/dev/null && return 0\n" +
-            "    echo \"Error: no se pudo montar la imagen ext4 $IMAGE_PATH en $CHROOT\" >&2\n" +
+            "    echo \"" + AppI18n.tr(
+                "Error: no se pudo montar la imagen ext4 $IMAGE_PATH en $CHROOT",
+                "Error: could not mount ext4 image $IMAGE_PATH at $CHROOT"
+            ) + "\" >&2\n" +
             "    return 1\n" +
             "}\n" +
             "\n" +
@@ -544,7 +547,7 @@ public final class RootContainerManager {
             "mount_chroot() {\n" +
             "    mount_image_if_needed || return 1\n" +
             "    if [ ! -d \"$CHROOT\" ]; then\n" +
-            "        echo \"Error: directorio rootfs no encontrado: $CHROOT\" >&2\n" +
+            "        echo \"" + AppI18n.tr("Error: directorio rootfs no encontrado: $CHROOT", "Error: rootfs directory not found: $CHROOT") + "\" >&2\n" +
             "        return 1\n" +
             "    fi\n" +
             "    mkdir -p \"$CHROOT/dev\" \"$CHROOT/dev/pts\" \"$CHROOT/proc\" \"$CHROOT/sys\" \"$CHROOT/tmp\" \"$CHROOT/dev/shm\" \"$CHROOT/sdcard\" \"$CHROOT/external_sd\" 2>/dev/null || true\n" +
@@ -739,7 +742,10 @@ public final class RootContainerManager {
             "    mke2fs -t ext4 -F -L \"$LABEL\" \"$IMG\" >/dev/null\n" +
             "else\n" +
             "    rm -f \"$IMG\"\n" +
-            "    echo 'Error: mkfs.ext4 / mke2fs no encontrado en Android' >&2\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Error: mkfs.ext4 / mke2fs no encontrado en Android",
+                "Error: mkfs.ext4 / mke2fs not found on Android"
+            )) + " >&2\n" +
             "    exit 12\n" +
             "fi\n" +
             "_dev=$(losetup -f -s \"$IMG\" 2>/dev/null || losetup -f --show \"$IMG\" 2>/dev/null || true)\n" +
@@ -944,7 +950,7 @@ public final class RootContainerManager {
             sb.append("  [ -n \"$_ld\" ] && losetup -d \"$_ld\" 2>/dev/null || true\n");
             sb.append("done\n");
         }
-        sb.append("echo 'Contenedor desmontado.'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.tr("Contenedor desmontado.", "Container unmounted."))).append('\n');
         return sb.toString();
     }
 
@@ -1003,7 +1009,9 @@ public final class RootContainerManager {
             String qSrcRoot = ChrootManager.shellQuote(src.rootfsPath);
             sb.append("SRC_IMG=").append(qSrcImg).append('\n');
             sb.append("SRC_MNT=").append(qSrcRoot).append('\n');
-            sb.append("if [ ! -f \"$SRC_IMG\" ]; then echo 'Imagen origen no encontrada' >&2; exit 2; fi\n");
+            sb.append("if [ ! -f \"$SRC_IMG\" ]; then echo ")
+                .append(ChrootManager.shellQuote(AppI18n.tr("Imagen origen no encontrada", "Source image not found")))
+                .append(" >&2; exit 2; fi\n");
             sb.append("if command -v chcon >/dev/null 2>&1; then chcon u:object_r:media_rw_data_file:s0 \"$SRC_IMG\" 2>/dev/null || true; fi\n");
             sb.append("_WE_MOUNTED_SRC=0; _SRC_LD=''\n");
             sb.append("if ! grep -qs \" $SRC_MNT \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then\n");
@@ -1029,7 +1037,9 @@ public final class RootContainerManager {
             String qSrcRoot = ChrootManager.shellQuote(src.rootfsPath);
             sb.append("SRC_ROOT=").append(qSrcRoot).append('\n');
             sb.append("DST_ROOT=").append(qDstRoot).append('\n');
-            sb.append("if [ ! -x \"$SRC_ROOT/bin/bash\" ]; then echo 'Rootfs origen no encontrado' >&2; exit 2; fi\n");
+            sb.append("if [ ! -x \"$SRC_ROOT/bin/bash\" ]; then echo ")
+                .append(ChrootManager.shellQuote(AppI18n.tr("Rootfs origen no encontrado", "Source rootfs not found")))
+                .append(" >&2; exit 2; fi\n");
             sb.append("copy_rootfs_tree \"$SRC_ROOT\" \"$DST_ROOT\"\n");
             sb.append("echo 'CLONE_OK'\n");
             return sb.toString();
@@ -1039,7 +1049,9 @@ public final class RootContainerManager {
             // DIR -> IMG (packs existing chroot directory into a portable sparse ext4 .img!)
             String qSrcRoot = ChrootManager.shellQuote(src.rootfsPath);
             sb.append("SRC_ROOT=").append(qSrcRoot).append('\n');
-            sb.append("if [ ! -x \"$SRC_ROOT/bin/bash\" ]; then echo 'Rootfs origen no encontrado' >&2; exit 2; fi\n");
+            sb.append("if [ ! -x \"$SRC_ROOT/bin/bash\" ]; then echo ")
+                .append(ChrootManager.shellQuote(AppI18n.tr("Rootfs origen no encontrado", "Source rootfs not found")))
+                .append(" >&2; exit 2; fi\n");
             sb.append(buildCreateExt4ImageCommand(dst));
             sb.append("copy_rootfs_tree \"$SRC_ROOT\" ").append(qDstRoot).append('\n');
             sb.append("sync 2>/dev/null || true\n");
@@ -1054,7 +1066,9 @@ public final class RootContainerManager {
         sb.append("SRC_IMG=").append(qSrcImg).append('\n');
         sb.append("SRC_MNT=").append(qSrcRoot).append('\n');
         sb.append("DST_ROOT=").append(qDstRoot).append('\n');
-        sb.append("if [ ! -f \"$SRC_IMG\" ]; then echo 'Imagen origen no encontrada' >&2; exit 2; fi\n");
+        sb.append("if [ ! -f \"$SRC_IMG\" ]; then echo ")
+                .append(ChrootManager.shellQuote(AppI18n.tr("Imagen origen no encontrada", "Source image not found")))
+                .append(" >&2; exit 2; fi\n");
         sb.append("if command -v chcon >/dev/null 2>&1; then chcon u:object_r:media_rw_data_file:s0 \"$SRC_IMG\" 2>/dev/null || true; fi\n");
         sb.append("_WE_MOUNTED=0\n");
         sb.append("if ! grep -qs \" $SRC_MNT \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then\n");
@@ -1084,7 +1098,11 @@ public final class RootContainerManager {
         }
         int clamped = clampImageSizeMb(newSizeMb);
         if (clamped <= spec.imageSizeMb) {
-            throw new IllegalArgumentException("El nuevo tamaño debe ser mayor que el actual (" + spec.imageSizeMb + " MB)");
+            throw new IllegalArgumentException(AppI18n.trf(
+                "El nuevo tamaño debe ser mayor que el actual (%d MB)",
+                "New size must be greater than current size (%d MB)",
+                spec.imageSizeMb
+            ));
         }
         String qImg = ChrootManager.shellQuote(spec.imagePath);
         String qMnt = ChrootManager.shellQuote(spec.rootfsPath);
@@ -1094,9 +1112,15 @@ public final class RootContainerManager {
             "IMG=" + qImg + "\n" +
             "MNT=" + qMnt + "\n" +
             "NEW_MB=" + clamped + "\n" +
-            "if [ ! -f \"$IMG\" ]; then echo 'Error: archivo .img no encontrado' >&2; exit 2; fi\n" +
+            "if [ ! -f \"$IMG\" ]; then echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Error: archivo .img no encontrado",
+                "Error: .img file not found"
+            )) + " >&2; exit 2; fi\n" +
             "if grep -qs \" $MNT \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then\n" +
-            "    echo 'Error: el contenedor sigue montado. Cierra las sesiones antes de ampliar.' >&2\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Error: el contenedor sigue montado. Cierra las sesiones antes de ampliar.",
+                "Error: container is still mounted. Close all sessions before resizing."
+            )) + " >&2\n" +
             "    exit 16\n" +
             "fi\n" +
             "if command -v truncate >/dev/null 2>&1; then\n" +
@@ -1108,14 +1132,20 @@ public final class RootContainerManager {
             "    _fsck_rc=0\n" +
             "    e2fsck -f -p \"$IMG\" >/dev/null 2>&1 || _fsck_rc=$?\n" +
             "    if [ \"$_fsck_rc\" -ge 4 ]; then\n" +
-            "        echo \"Error: e2fsck reportó errores graves (exit $_fsck_rc)\" >&2\n" +
+            "        echo \"" + AppI18n.tr(
+                "Error: e2fsck reportó errores graves (exit $_fsck_rc)",
+                "Error: e2fsck reported serious errors (exit $_fsck_rc)"
+            ) + "\" >&2\n" +
             "        exit \"$_fsck_rc\"\n" +
             "    fi\n" +
             "fi\n" +
             "if command -v resize2fs >/dev/null 2>&1; then\n" +
             "    resize2fs \"$IMG\" >/dev/null\n" +
             "else\n" +
-            "    echo 'Error: resize2fs no encontrado en Android' >&2\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Error: resize2fs no encontrado en Android",
+                "Error: resize2fs not found on Android"
+            )) + " >&2\n" +
             "    exit 12\n" +
             "fi\n" +
             "echo \"RESIZED_MB=$NEW_MB\"\n";
@@ -1127,14 +1157,17 @@ public final class RootContainerManager {
      */
     public static String buildDeleteContainerCommand(ContainerSpec spec) {
         if (spec == null || spec.isDefaultLegacy) {
-            throw new IllegalArgumentException("No se puede eliminar el sistema principal /data/local/debian desde aquí");
+            throw new IllegalArgumentException(AppI18n.tr(
+                "No se puede eliminar el sistema principal /data/local/debian desde aquí",
+                "Cannot delete the main system /data/local/debian from here"
+            ));
         }
         String baseDir = spec.getContainerBaseDir();
         if (!isSafeManagedPath(baseDir) || !isSafeManagedPath(spec.rootfsPath)) {
-            throw new IllegalArgumentException("Ruta de contenedor no segura: " + baseDir);
+            throw new IllegalArgumentException(AppI18n.tr("Ruta de contenedor no segura: ", "Unsafe container path: ") + baseDir);
         }
         if (spec.isImageContainer() && !isSafeManagedPath(spec.imagePath)) {
-            throw new IllegalArgumentException("Ruta de imagen .img no segura: " + spec.imagePath);
+            throw new IllegalArgumentException(AppI18n.tr("Ruta de imagen .img no segura: ", "Unsafe .img image path: ") + spec.imagePath);
         }
         String qBase = ChrootManager.shellQuote(baseDir);
         String qRoot = ChrootManager.shellQuote(spec.rootfsPath);
@@ -1143,7 +1176,10 @@ public final class RootContainerManager {
         sb.append("CH=").append(qRoot).append('\n');
         sb.append("BASE=").append(qBase).append('\n');
         sb.append("if grep -Fq \"$CH/\" /proc/mounts /proc/1/mountinfo 2>/dev/null || grep -qs \" $CH \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then\n");
-        sb.append("    echo 'Error: aún hay montajes activos en el contenedor. Cierra todas las sesiones antes de borrar.' >&2\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "Error: aún hay montajes activos en el contenedor. Cierra todas las sesiones antes de borrar.",
+            "Error: container still has active mounts. Close all sessions before deleting."
+        ))).append(" >&2\n");
         sb.append("    exit 16\n");
         sb.append("fi\n");
         if (spec.isImageContainer()) {
@@ -1160,7 +1196,7 @@ public final class RootContainerManager {
 
     public static ChrootManager.ExecResult installContainerEntryScript(ContainerSpec spec) {
         if (spec == null) {
-            return new ChrootManager.ExecResult(-1, "", "ContainerSpec nulo");
+            return new ChrootManager.ExecResult(-1, "", AppI18n.tr("ContainerSpec nulo", "Null ContainerSpec"));
         }
         if (spec.isDefaultLegacy) {
             return ChrootManager.installEntryScript(spec.rootfsPath, spec.entryScriptPath, true);
@@ -1193,7 +1229,7 @@ public final class RootContainerManager {
 
     public static ChrootManager.ExecResult ensureContainerMounted(ContainerSpec spec) {
         if (spec == null) {
-            return new ChrootManager.ExecResult(-1, "", "ContainerSpec nulo");
+            return new ChrootManager.ExecResult(-1, "", AppI18n.tr("ContainerSpec nulo", "Null ContainerSpec"));
         }
         String suBin = ChrootManager.resolveWorkingSuPath();
         String cmd;
@@ -1211,7 +1247,7 @@ public final class RootContainerManager {
 
     public static ChrootManager.ExecResult unmountContainer(ContainerSpec spec) {
         if (spec == null) {
-            return new ChrootManager.ExecResult(-1, "", "ContainerSpec nulo");
+            return new ChrootManager.ExecResult(-1, "", AppI18n.tr("ContainerSpec nulo", "Null ContainerSpec"));
         }
         String suBin = ChrootManager.resolveWorkingSuPath();
         ChrootManager.ExecResult res = ChrootManager.execWithBinary(

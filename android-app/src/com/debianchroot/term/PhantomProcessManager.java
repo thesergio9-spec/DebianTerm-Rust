@@ -116,7 +116,7 @@ public final class PhantomProcessManager {
         String deviceConfigMax
     ) {
         if (apiLevel < MIN_AFFECTED_API) {
-            return new Status(false, true, 0, true, "No aplica (< Android 12)");
+            return new Status(false, true, 0, true, AppI18n.tr("No aplica (< Android 12)", "Not applicable (< Android 12)"));
         }
 
         boolean monitoringDisabled = false;
@@ -135,13 +135,13 @@ public final class PhantomProcessManager {
         boolean mitigated = monitoringDisabled || maxProcs >= 1024;
         String summary;
         if (monitoringDisabled) {
-            summary = "Desactivado (protegido)";
+            summary = AppI18n.tr("Desactivado (protegido)", "Disabled (protected)");
         } else if (maxProcs >= 1024) {
-            summary = "Límite elevado (" + maxProcs + ")";
+            summary = AppI18n.trf("Límite elevado (%d)", "Limit raised (%d)", maxProcs);
         } else if (maxProcs > 0) {
-            summary = "Activo (límite " + maxProcs + ")";
+            summary = AppI18n.trf("Activo (límite %d)", "Active (limit %d)", maxProcs);
         } else {
-            summary = "Activo (límite por defecto " + DEFAULT_LIMIT + ")";
+            summary = AppI18n.trf("Activo (límite por defecto %d)", "Active (default limit %d)", DEFAULT_LIMIT);
         }
 
         return new Status(true, monitoringDisabled, maxProcs, mitigated, summary);

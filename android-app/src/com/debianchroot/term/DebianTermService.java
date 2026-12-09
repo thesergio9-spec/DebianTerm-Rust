@@ -131,6 +131,11 @@ public final class DebianTermService extends Service {
     }
 
     @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(AppI18n.wrapContext(newBase));
+    }
+
+    @Override
     public void onCreate() {
         super.onCreate();
         ensureNotificationChannel();
@@ -308,7 +313,7 @@ public final class DebianTermService extends Service {
     }
 
     public String getSessionDisplayName(TerminalSession session) {
-        if (session == null) return "Sesión";
+        if (session == null) return AppI18n.tr("Sesión", "Session");
         String custom = mSessionNames.get(session);
         if (custom != null && !custom.isEmpty()) return custom;
         String title = session.getTitle();
@@ -354,14 +359,22 @@ public final class DebianTermService extends Service {
         String qChroot = ChrootManager.shellQuote(chrootPath);
 
         // Se ejecuta directamente dentro de root (su) para no ser bloqueado por SELinux untrusted_app
+        String missingScriptMsg = AppI18n.tr(
+            "Aviso: script no encontrado en " + scriptPath + ", arrancando Debian directamente...",
+            "Warning: script not found at " + scriptPath + ", starting Debian directly..."
+        );
+        String missingChrootMsg = AppI18n.tr(
+            "Chroot Debian no encontrado en " + chrootPath + ". Usa el panel Contenedores/Chroot para instalarlo.",
+            "Debian chroot not found at " + chrootPath + ". Use the Containers/Chroot panel to install it."
+        );
         String rootCmd =
             "if [ -x " + qScript + " ]; then " +
             "  exec " + qScript + "; " +
             "elif [ -x " + qChroot + "/bin/bash ]; then " +
-            "  echo 'Aviso: script no encontrado en " + scriptPath + ", arrancando Debian directamente...'; " +
+            "  echo " + ChrootManager.shellQuote(missingScriptMsg) + "; " +
             "  exec chroot " + qChroot + " /bin/bash -l; " +
             "else " +
-            "  echo 'Chroot Debian no encontrado en " + chrootPath + ". Usa el panel Contenedores/Chroot para instalarlo.'; " +
+            "  echo " + ChrootManager.shellQuote(missingChrootMsg) + "; " +
             "  exec /system/bin/sh; " +
             "fi";
 
@@ -383,8 +396,11 @@ public final class DebianTermService extends Service {
         java.io.File rootfs = eff.getRootfsDir(this);
         java.io.File script = eff.getLauncherScript(this);
         if (!rootfs.isDirectory() || !new java.io.File(rootfs, "bin/bash").exists()) {
-            String msgCmd = "echo 'Espacio PRoot no encontrado en " + rootfs.getAbsolutePath()
-                + ". Vuelve al panel de inicio para instalarlo.'; exec /system/bin/sh";
+            String missingProotMsg = AppI18n.tr(
+                "Espacio PRoot no encontrado en " + rootfs.getAbsolutePath() + ". Vuelve al panel de inicio para instalarlo.",
+                "PRoot space not found at " + rootfs.getAbsolutePath() + ". Return to the Home panel to install it."
+            );
+            String msgCmd = "echo " + ChrootManager.shellQuote(missingProotMsg) + "; exec /system/bin/sh";
             return createRawSession("/system/bin/sh", msgCmd,
                 allocateSessionName(eff.name + " (PRoot) #"), SessionKind.DEBIAN_PROOT, client);
         }
@@ -401,7 +417,8 @@ public final class DebianTermService extends Service {
             script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
             ProotManager.setupStorageLinks(rootfs);
         } catch (java.io.IOException e) {
-            String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
+            String errCmd = "echo " + ChrootManager.shellQuote(
+                AppI18n.tr("Error preparando script PRoot: ", "Error preparing PRoot script: ") + e.getMessage())
                 + "; exec /system/bin/sh";
             return createRawSession("/system/bin/sh", errCmd, allocateSessionName(prootLabel), SessionKind.DEBIAN_PROOT, client);
         }
@@ -448,7 +465,8 @@ public final class DebianTermService extends Service {
                 // Always refresh launcher so -c invocation is supported even for existing installs
                 script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
             } catch (java.io.IOException e) {
-                String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
+                String errCmd = "echo " + ChrootManager.shellQuote(
+                    AppI18n.tr("Error preparando script PRoot: ", "Error preparing PRoot script: ") + e.getMessage())
                     + "; exec /system/bin/sh";
                 return markRoot(createRawSession("/system/bin/sh", errCmd, name, kind, client), isRootMode);
             }
@@ -535,7 +553,8 @@ public final class DebianTermService extends Service {
                 boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
                 script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
             } catch (java.io.IOException e) {
-                String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
+                String errCmd = "echo " + ChrootManager.shellQuote(
+                    AppI18n.tr("Error preparando script PRoot: ", "Error preparing PRoot script: ") + e.getMessage())
                     + "; exec /system/bin/sh";
                 return markRoot(createRawSession("/system/bin/sh", errCmd, label, SessionKind.DESKTOP_X11, client), isRootMode);
             }
@@ -554,8 +573,9 @@ public final class DebianTermService extends Service {
     ) {
         String installCmd = DesktopManager.generateDesktopInstallCommand(desktopId)
             + "\nexec /bin/bash -l\n";
-        String label = "Instalar " + (DesktopManager.DESKTOP_LXDE.equals(desktopId) ? "LXDE" : "XFCE4")
-            + (isRootMode ? " (Root)" : " (Sin Root)");
+        String label = AppI18n.tr("Instalar ", "Install ")
+            + (DesktopManager.DESKTOP_LXDE.equals(desktopId) ? "LXDE" : "XFCE4")
+            + (isRootMode ? " (Root)" : AppI18n.tr(" (Sin Root)", " (Rootless)"));
         return createDebianCommandSession(isRootMode, chrootPath, scriptPath, installCmd, label, client);
     }
 
@@ -581,7 +601,8 @@ public final class DebianTermService extends Service {
     ) {
         String sessionLabel = (label != null && !label.isEmpty())
             ? label
-            : ("Actualizar Debian" + (isRootMode ? " (Root)" : " (Sin Root)"));
+            : (AppI18n.tr("Actualizar Debian", "Upgrade Debian")
+                + (isRootMode ? " (Root)" : AppI18n.tr(" (Sin Root)", " (Rootless)")));
 
         if (isRootMode) {
             String suBin = ChrootManager.resolveWorkingSuPath();
@@ -621,7 +642,8 @@ public final class DebianTermService extends Service {
                 boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
                 script = ProotManager.installLauncherScript(this, rootfs, targetScript, noSeccomp);
             } catch (java.io.IOException e) {
-                String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
+                String errCmd = "echo " + ChrootManager.shellQuote(
+                    AppI18n.tr("Error preparando script PRoot: ", "Error preparing PRoot script: ") + e.getMessage())
                     + "; exec /system/bin/sh";
                 return markRoot(createRawSession("/system/bin/sh", errCmd, sessionLabel, SessionKind.COMMAND, client), false);
             }
@@ -969,13 +991,27 @@ public final class DebianTermService extends Service {
         }
     }
 
+    private Context getLocalizedContext() {
+        Context loc = AppI18n.createLocalizedContext(this, AppI18n.getEffectiveLanguage());
+        return loc != null ? loc : this;
+    }
+
+    /** Refreshes notification channel name and active foreground notification after a runtime locale switch. */
+    public void refreshNotificationLocale() {
+        ensureNotificationChannel();
+        if (mIsForeground && !mSessions.isEmpty()) {
+            updateNotification();
+        }
+    }
+
     private void ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) {
+                Context locCtx = getLocalizedContext();
                 NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
-                    getString(R.string.notification_channel_name),
+                    locCtx.getString(R.string.notification_channel_name),
                     NotificationManager.IMPORTANCE_LOW
                 );
                 ch.setShowBadge(false);
@@ -1003,7 +1039,9 @@ public final class DebianTermService extends Service {
     }
 
     public static String formatWakeActionLabel(boolean wakeHeld) {
-        return wakeHeld ? "Soltar Wake" : "Activar Wake";
+        return wakeHeld
+            ? AppI18n.tr("Soltar Wake", "Release Wake")
+            : AppI18n.tr("Activar Wake", "Enable Wake");
     }
 
     private PendingIntent createServiceActionPendingIntent(int requestCode, Intent intent, int flags) {
@@ -1014,6 +1052,7 @@ public final class DebianTermService extends Service {
     }
 
     private Notification buildNotification() {
+        Context locCtx = getLocalizedContext();
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
 
         Intent openIntent = new Intent(this, MainActivity.class);
@@ -1035,11 +1074,15 @@ public final class DebianTermService extends Service {
         int total = mSessions.size();
         String text;
         if (running > 0) {
-            text = running == 1 ? "1 sesión activa" : running + " sesiones activas";
+            text = running == 1
+                ? AppI18n.tr("1 sesión activa", "1 active session")
+                : AppI18n.trf("%d sesiones activas", "%d active sessions", running);
         } else if (total > 0) {
-            text = total == 1 ? "1 sesión finalizada" : total + " sesiones finalizadas";
+            text = total == 1
+                ? AppI18n.tr("1 sesión finalizada", "1 finished session")
+                : AppI18n.trf("%d sesiones finalizadas", "%d finished sessions", total);
         } else {
-            text = "Sin sesiones activas";
+            text = AppI18n.tr("Sin sesiones activas", "No active sessions");
         }
         text += " • " + formatWakeNotificationLabel(wakeHeld, wifiHeld);
 
@@ -1050,7 +1093,7 @@ public final class DebianTermService extends Service {
         builder
             .setSmallIcon(R.drawable.ic_stat_debianterm)
             .setColor(0xFFD70A53)
-            .setContentTitle(getString(R.string.notification_title))
+            .setContentTitle(locCtx.getString(R.string.notification_title))
             .setContentText(text)
             .setContentIntent(contentPi)
             .setOngoing(true)
@@ -1063,17 +1106,21 @@ public final class DebianTermService extends Service {
             ).build())
             .addAction(new Notification.Action.Builder(
                 (android.graphics.drawable.Icon) null,
-                getString(R.string.action_exit),
+                locCtx.getString(R.string.action_exit),
                 exitPi
             ).build());
 
         return builder.build();
     }
 
+    private static boolean isBootSessionName(String name) {
+        return name != null && (name.startsWith("Autoarranque (") || name.startsWith("Autostart ("));
+    }
+
     private void handleBootTasksAsync() {
         for (TerminalSession s : mSessions) {
             String name = mSessionNames.get(s);
-            if (name != null && name.startsWith("Autoarranque (") && s.isRunning()) {
+            if (isBootSessionName(name) && s.isRunning()) {
                 return;
             }
         }
@@ -1109,12 +1156,13 @@ public final class DebianTermService extends Service {
 
             final String bootCmd = BootReceiver.buildBootCommand(
                 settings.getBootAutostartScript(), settings.isBootAutostartKeepSession());
-            final String label = "Autoarranque (" + (useRoot ? "Root" : "Sin Root") + ")";
+            final String label = AppI18n.tr("Autoarranque (", "Autostart (")
+                + (useRoot ? "Root" : AppI18n.tr("Sin Root", "Rootless")) + ")";
 
             mMainHandler.post(() -> {
                 for (TerminalSession s : mSessions) {
                     String n = mSessionNames.get(s);
-                    if (n != null && n.startsWith("Autoarranque (") && s.isRunning()) {
+                    if (isBootSessionName(n) && s.isRunning()) {
                         return;
                     }
                 }

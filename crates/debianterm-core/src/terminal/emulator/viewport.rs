@@ -9,10 +9,10 @@ use super::{DECSET_BIT_SYNCHRONIZED_OUTPUT, TerminalEmulator, TerminalOutputSink
 pub const SYNC_OUTPUT_MAX_HOLD_NS: i64 = 1_000_000_000;
 /// Sync frame idle flush delay (`250 ms`).
 pub const SYNC_OUTPUT_IDLE_HOLD_NS: i64 = 250_000_000;
-/// Destructive erase settle idle delay (`16 ms`).
-pub const ERASE_SETTLE_IDLE_NS: i64 = 16_000_000;
-/// Destructive erase settle hard cap (`64 ms`).
-pub const ERASE_SETTLE_MAX_NS: i64 = 64_000_000;
+/// Destructive erase settle idle delay (`18 ms`).
+pub const ERASE_SETTLE_IDLE_NS: i64 = 18_000_000;
+/// Destructive erase settle hard cap (`150 ms`).
+pub const ERASE_SETTLE_MAX_NS: i64 = 150_000_000;
 
 impl<O: TerminalOutputSink> TerminalEmulator<O> {
     #[inline]
@@ -56,15 +56,19 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
 
     /// Resolves any pending scrollback clear viewport restore before the next UI frame.
     pub fn resolve_pending_clear_scroll_restore(&mut self) {
-        if !self.has_pending_clear_scroll_restore {
+        if !self.has_pending_clear_scroll_restore
+            || self.is_synchronized_output_active()
+            || self.erase_settle_started_ns != 0
+        {
             return;
         }
         self.has_pending_clear_scroll_restore = false;
+        if self.using_alt_buffer {
+            return;
+        }
         let max_top = self.get_max_top_row() as f64;
-        let target_offset = max_top - self.saved_dist_from_bottom;
-        let rows_in_history = self.main_buffer.active_transcript_rows as f64;
-        if target_offset >= -rows_in_history && target_offset < max_top - 0.15 {
-            self.freeze_viewport_at_offset(target_offset);
+        if self.main_buffer.active_transcript_rows > 0 {
+            self.freeze_viewport_at_offset(max_top - self.saved_dist_from_bottom);
         } else if !self.auto_scroll_disabled {
             self.pin_viewport_to_bottom();
         }
@@ -73,6 +77,11 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
     /// Returns whether `DECSET 2026` synchronized output frame batching is currently active.
     pub fn is_synchronized_output_active(&self) -> bool {
         self.is_decset_internal_bit_set(DECSET_BIT_SYNCHRONIZED_OUTPUT)
+    }
+
+    /// Returns whether a destructive erase settle window is currently active.
+    pub fn is_erase_settle_active(&self) -> bool {
+        self.erase_settle_started_ns != 0
     }
 
     /// Returns recommended UI redraw defer delay in milliseconds for Anti-Rewind smoothing.
@@ -85,6 +94,9 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
                 self.dec_flags &= !DECSET_BIT_SYNCHRONIZED_OUTPUT;
                 self.sync_started_ns = 0;
                 self.sync_last_write_ns = 0;
+                self.erase_settle_started_ns = 0;
+                self.erase_settle_last_ns = 0;
+                self.resolve_pending_clear_scroll_restore();
                 return 0;
             }
             let wait_idle = (SYNC_OUTPUT_IDLE_HOLD_NS - elapsed_idle + 999_999) / 1_000_000;
@@ -97,12 +109,14 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
             if elapsed_start >= ERASE_SETTLE_MAX_NS || elapsed_idle >= ERASE_SETTLE_IDLE_NS {
                 self.erase_settle_started_ns = 0;
                 self.erase_settle_last_ns = 0;
+                self.resolve_pending_clear_scroll_restore();
                 return 0;
             }
             let wait_idle = (ERASE_SETTLE_IDLE_NS - elapsed_idle + 999_999) / 1_000_000;
             let wait_max = (ERASE_SETTLE_MAX_NS - elapsed_start + 999_999) / 1_000_000;
             return wait_idle.min(wait_max).max(1);
         }
+        self.resolve_pending_clear_scroll_restore();
         0
     }
 
@@ -223,5 +237,54 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
     /// Resets unconsumed scroll counter.
     pub fn clear_scroll_counter(&mut self) {
         self.scroll_counter = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::terminal::{RecordingOutput, TerminalEmulator};
+
+    #[test]
+    fn csi_0j_multiline_triggers_erase_settle_and_last_row_does_not() {
+        let mut emu = TerminalEmulator::new(RecordingOutput::default(), 80, 24, 10, 20, Some(200));
+        // Last row CSI 0 J should not trigger erase settle.
+        emu.append(b"\x1b[24;1H\x1b[0J");
+        assert!(!emu.is_erase_settle_active());
+        assert_eq!(emu.get_deferred_screen_update_delay_ms(), 0);
+
+        // Multi-line CSI 0 J (from row 10 to bottom) should trigger erase settle.
+        emu.append(b"\x1b[10;1H\x1b[0J");
+        assert!(emu.is_erase_settle_active());
+        assert!(emu.get_deferred_screen_update_delay_ms() > 0);
+    }
+
+    #[test]
+    fn clear_scrollback_restore_waits_for_sync_and_settle() {
+        let mut emu = TerminalEmulator::new(RecordingOutput::default(), 40, 10, 10, 20, Some(200));
+        for i in 0..30 {
+            emu.append(format!("line {i}\r\n").as_bytes());
+        }
+        // User scrolls up 5 rows.
+        emu.freeze_viewport_at_offset(-5.0);
+        assert!(!emu.is_following_output());
+
+        // TUI wraps CSI 3 J + redraw inside DECSET 2026.
+        emu.append(b"\x1b[?2026h\x1b[3J\x1b[2J\x1b[H");
+        // Resolving while DECSET 2026 is active must be a no-op.
+        emu.resolve_pending_clear_scroll_restore();
+        assert!(emu.has_pending_clear_scroll_restore);
+        assert!(emu.is_synchronized_output_active());
+
+        // Re-emit lines and end DECSET 2026, then clear settle timer and resolve.
+        for i in 0..30 {
+            emu.append(format!("line {i}\r\n").as_bytes());
+        }
+        emu.append(b"\x1b[?2026l");
+        emu.erase_settle_started_ns = 0;
+        emu.erase_settle_last_ns = 0;
+        emu.resolve_pending_clear_scroll_restore();
+        assert!(!emu.has_pending_clear_scroll_restore);
+        assert!(!emu.is_following_output());
+        assert!((emu.get_viewport_offset() - (-5.0)).abs() < 0.01);
     }
 }

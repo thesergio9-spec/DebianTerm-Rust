@@ -257,7 +257,7 @@ public final class RfbClient {
         long retryDelayMs,
         FrameListener listener
     ) {
-        String disconnectReason = "Desconectado";
+        String disconnectReason = AppI18n.tr("Desconectado", "Disconnected");
         mSupportsExtendedDesktopSize = false;
         mHasPrimaryScreen = false;
         try {
@@ -291,8 +291,8 @@ public final class RfbClient {
             if (sock == null) {
                 if (listener != null) {
                     listener.onDisconnected(lastErr != null
-                        ? ("No se pudo conectar al servidor VNC: " + lastErr.getMessage())
-                        : "Servidor VNC no respondió");
+                        ? (AppI18n.tr("No se pudo conectar al servidor VNC: ", "Could not connect to VNC server: ") + lastErr.getMessage())
+                        : AppI18n.tr("Servidor VNC no respondió", "VNC server did not respond"));
                 }
                 return;
             }
@@ -319,7 +319,7 @@ public final class RfbClient {
 
             readServerMessages(listener);
         } catch (EOFException eof) {
-            disconnectReason = "Sesión VNC cerrada por el servidor";
+            disconnectReason = AppI18n.tr("Sesión VNC cerrada por el servidor", "VNC session closed by server");
         } catch (Exception e) {
             if (!mClosed) {
                 disconnectReason = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
@@ -346,7 +346,7 @@ public final class RfbClient {
         byte[] verBuf = readExact(12);
         String verStr = new String(verBuf, StandardCharsets.US_ASCII);
         if (!verStr.startsWith("RFB ")) {
-            throw new IOException("Protocolo no es RFB/VNC: " + verStr);
+            throw new IOException(AppI18n.tr("Protocolo no es RFB/VNC: ", "Protocol is not RFB/VNC: ") + verStr);
         }
         int major = parseDigitBlock(verStr, 4, 7);
         int minor = parseDigitBlock(verStr, 8, 11);
@@ -373,10 +373,10 @@ public final class RfbClient {
                 handleVncAuthChallenge(password);
                 int secResult = readInt32();
                 if (secResult != 0) {
-                    throw new IOException("Autenticación VNC rechazada");
+                    throw new IOException(AppI18n.tr("Autenticación VNC rechazada", "VNC authentication rejected"));
                 }
             } else {
-                throw new IOException("Tipo de seguridad RFB 3.3 no soportado: " + secType);
+                throw new IOException(AppI18n.tr("Tipo de seguridad RFB 3.3 no soportado: ", "Unsupported RFB 3.3 security type: ") + secType);
             }
         } else {
             int nTypes = readU8();
@@ -400,7 +400,10 @@ public final class RfbClient {
             } else if (hasNone) {
                 chosen = 1;
             } else {
-                throw new IOException("El servidor VNC exige un método de autenticación no soportado");
+                throw new IOException(AppI18n.tr(
+                    "El servidor VNC exige un método de autenticación no soportado",
+                    "VNC server requires an unsupported authentication method"
+                ));
             }
 
             writePacketSync(new byte[] { (byte) chosen });
@@ -410,9 +413,9 @@ public final class RfbClient {
             int secResult = readInt32();
             if (secResult != 0) {
                 if (negotiatedMinor >= 8) {
-                    throw new IOException("Fallo de autenticación VNC: " + readReasonString());
+                    throw new IOException(AppI18n.tr("Fallo de autenticación VNC: ", "VNC authentication failed: ") + readReasonString());
                 }
-                throw new IOException("Fallo de autenticación VNC (código " + secResult + ")");
+                throw new IOException(AppI18n.trf("Fallo de autenticación VNC (código %d)", "VNC authentication failed (code %d)", secResult));
             }
         }
 
@@ -432,7 +435,11 @@ public final class RfbClient {
         }
 
         if (mWidth <= 0 || mHeight <= 0 || mWidth > 8192 || mHeight > 8192) {
-            throw new IOException("Dimensiones de framebuffer inválidas: " + mWidth + "x" + mHeight);
+            throw new IOException(AppI18n.trf(
+                "Dimensiones de framebuffer inválidas: %dx%d",
+                "Invalid framebuffer dimensions: %dx%d",
+                mWidth, mHeight
+            ));
         }
         mPixels = new int[mWidth * mHeight];
         Arrays.fill(mPixels, 0xFF0D1117);
@@ -639,7 +646,7 @@ public final class RfbClient {
                         } else if (enc == ENCODING_ZLIB) {
                             int zlibLen = readInt32();
                             if (zlibLen < 0 || zlibLen > 64 * 1024 * 1024) {
-                                throw new IOException("Tamaño zlib inválido: " + zlibLen);
+                                throw new IOException(AppI18n.tr("Tamaño zlib inválido: ", "Invalid zlib length: ") + zlibLen);
                             }
                             byte[] comp = readExact(zlibLen);
                             int expectedRaw = rw * rh * 4;
@@ -652,7 +659,7 @@ public final class RfbClient {
                                 listener.onFrameUpdated(mPixels, mWidth, mHeight, rx, ry, rw, rh);
                             }
                         } else {
-                            throw new IOException("Codificación RFB inesperada: " + enc);
+                            throw new IOException(AppI18n.tr("Codificación RFB inesperada: ", "Unexpected RFB encoding: ") + enc);
                         }
                     }
                     if (!mClosed && mWidth > 0 && mHeight > 0) {
@@ -683,7 +690,7 @@ public final class RfbClient {
                     break;
                 }
                 default:
-                    throw new IOException("Mensaje RFB desconocido del servidor: " + msgType);
+                    throw new IOException(AppI18n.tr("Mensaje RFB desconocido del servidor: ", "Unknown RFB server message: ") + msgType);
             }
         }
     }
@@ -745,9 +752,16 @@ public final class RfbClient {
             if (n > 0) {
                 off += n;
             } else if (mZlibInflater.needsInput() || mZlibInflater.finished()) {
-                throw new IOException("Stream Zlib RFB incompleto: " + off + "/" + expectedLen);
+                throw new IOException(AppI18n.trf(
+                    "Stream Zlib RFB incompleto: %d/%d",
+                    "Incomplete RFB Zlib stream: %d/%d",
+                    off, expectedLen
+                ));
             } else if (mZlibInflater.needsDictionary()) {
-                throw new IOException("Stream Zlib RFB requiere diccionario inesperado");
+                throw new IOException(AppI18n.tr(
+                    "Stream Zlib RFB requiere diccionario inesperado",
+                    "RFB Zlib stream unexpectedly requires a dictionary"
+                ));
             }
         }
     }
@@ -782,7 +796,7 @@ public final class RfbClient {
 
     private int readU8() throws IOException {
         int b = mIn.read();
-        if (b == -1) throw new EOFException("EOF en socket RFB");
+        if (b == -1) throw new EOFException(AppI18n.tr("EOF en socket RFB", "EOF on RFB socket"));
         return b & 0xff;
     }
 
@@ -810,7 +824,7 @@ public final class RfbClient {
         int off = 0;
         while (off < len) {
             int n = mIn.read(dst, off, len - off);
-            if (n == -1) throw new EOFException("EOF leyendo " + len + " bytes RFB");
+            if (n == -1) throw new EOFException(AppI18n.trf("EOF leyendo %d bytes RFB", "EOF reading %d RFB bytes", len));
             off += n;
         }
     }
@@ -820,14 +834,14 @@ public final class RfbClient {
         long rem = len;
         while (rem > 0) {
             int n = mIn.read(scratch, 0, (int) Math.min(scratch.length, rem));
-            if (n == -1) throw new EOFException("EOF saltando bytes RFB");
+            if (n == -1) throw new EOFException(AppI18n.tr("EOF saltando bytes RFB", "EOF skipping RFB bytes"));
             rem -= n;
         }
     }
 
     private String readReasonString() throws IOException {
         int len = readInt32();
-        if (len <= 0) return "Sin detalles";
+        if (len <= 0) return AppI18n.tr("Sin detalles", "No details");
         if (len > 4096) {
             String head = new String(readExact(4096), StandardCharsets.UTF_8);
             skipExact(len - 4096L);

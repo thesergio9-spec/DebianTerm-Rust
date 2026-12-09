@@ -144,57 +144,71 @@ public final class ChrootInstaller {
     ) {
         File cacheTarXz = new File(context.getCacheDir(), "debian-rootfs.tar.xz");
         try {
-            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+            if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
 
-            listener.onProgress(2, "Verificando acceso root...");
+            listener.onProgress(2, AppI18n.tr("Verificando acceso root...", "Checking root access..."));
             String suBin = ChrootManager.resolveWorkingSuPath();
             ChrootManager.ExecResult idCheck = ChrootManager.execWithBinary(suBin, false, "id -u", 6);
             if (!idCheck.isOk() || !idCheck.stdout.trim().equals("0")) {
-                return new InstallResult(false, "No se detectó acceso root (su). Concede permisos en Magisk/KernelSU.");
+                return new InstallResult(false, AppI18n.tr(
+                    "No se detectó acceso root (su). Concede permisos en Magisk/KernelSU.",
+                    "Root access (su) not detected. Grant permissions in Magisk/KernelSU."
+                ));
             }
-            listener.onLog("Root verificado (" + suBin + ")");
+            listener.onLog(AppI18n.trf("Root verificado (%s)", "Root verified (%s)", suBin));
 
             InstallResult dlRes = downloadVerifiedRootfs(release, cacheTarXz, cancelled, listener);
             if (!dlRes.success) {
                 return dlRes;
             }
 
-            listener.onProgress(65, "Preparando directorio " + chrootPath + "...");
+            listener.onProgress(65, AppI18n.trf("Preparando directorio %s...", "Preparing directory %s...", chrootPath));
             String qChroot = ChrootManager.shellQuote(chrootPath);
             // If old mounts exist at target, unmount safely before unpacking.
             ChrootManager.unmountChroot(chrootPath, scriptPath);
             ChrootManager.ExecResult mkdirRes = ChrootManager.execWithBinary(
                 suBin, false, "mkdir -p " + qChroot + " && chmod 755 " + qChroot, 10);
             if (!mkdirRes.isOk()) {
-                return new InstallResult(false, "Error creando directorio chroot: " + mkdirRes.stderr);
+                return new InstallResult(false, AppI18n.tr("Error creando directorio chroot: ", "Error creating chroot directory: ") + mkdirRes.stderr);
             }
 
-            listener.onProgress(68, "Descomprimiendo Debian rootfs (tar.xz)...");
-            listener.onLog("Extrayendo stream XZ -> tar en " + chrootPath + " (puede tardar 1-2 min)...");
+            listener.onProgress(68, AppI18n.tr("Descomprimiendo Debian rootfs (tar.xz)...", "Extracting Debian rootfs (tar.xz)..."));
+            listener.onLog(AppI18n.trf(
+                "Extrayendo stream XZ -> tar en %s (puede tardar 1-2 min)...",
+                "Extracting XZ -> tar stream into %s (may take 1-2 min)...",
+                chrootPath
+            ));
             extractTarXzToRoot(suBin, cacheTarXz, chrootPath, cancelled, listener);
-            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
-            listener.onLog("Extracción de rootfs finalizada.");
+            if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
+            listener.onLog(AppI18n.tr("Extracción de rootfs finalizada.", "Rootfs extraction finished."));
 
-            listener.onProgress(90, "Aplicando configuración Android/Debian...");
+            listener.onProgress(90, AppI18n.tr("Aplicando configuración Android/Debian...", "Applying Android/Debian configuration..."));
             String postCmd = buildPostInstallCommand(chrootPath, null);
             ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, false, postCmd, 20);
             if (!postRes.isOk()) {
-                return new InstallResult(false, "Error en configuración post-instalación: " + postRes.stderr);
+                return new InstallResult(false, AppI18n.tr("Error en configuración post-instalación: ", "Post-install configuration error: ") + postRes.stderr);
             }
-            listener.onLog("Configuración DNS, grupos Android (aid_inet) y APT aplicada.");
+            listener.onLog(AppI18n.tr(
+                "Configuración DNS, grupos Android (aid_inet) y APT aplicada.",
+                "DNS, Android groups (aid_inet), and APT configuration applied."
+            ));
 
-            listener.onProgress(95, "Instalando script de arranque " + scriptPath + "...");
+            listener.onProgress(95, AppI18n.trf("Instalando script de arranque %s...", "Installing entry script %s...", scriptPath));
             ChrootManager.ExecResult scriptRes = ChrootManager.installEntryScript(chrootPath, scriptPath, true);
             if (!scriptRes.isOk()) {
-                return new InstallResult(false, "Error instalando script " + scriptPath + ": " + scriptRes.stderr);
+                return new InstallResult(false, AppI18n.trf("Error instalando script %s: %s", "Error installing script %s: %s", scriptPath, scriptRes.stderr));
             }
-            listener.onLog("Script " + scriptPath + " listo.");
+            listener.onLog(AppI18n.trf("Script %s listo.", "Script %s ready.", scriptPath));
 
-            listener.onProgress(100, "Debian " + release + " instalado correctamente (Con Root).");
-            return new InstallResult(true, "Debian " + release + " instalado en " + chrootPath);
+            listener.onProgress(100, AppI18n.trf(
+                "Debian %s instalado correctamente (Con Root).",
+                "Debian %s installed successfully (Root).",
+                release
+            ));
+            return new InstallResult(true, AppI18n.trf("Debian %s instalado en %s", "Debian %s installed at %s", release, chrootPath));
         } catch (Exception e) {
             if (cancelled.get()) {
-                return new InstallResult(false, "Instalación cancelada por el usuario.");
+                return new InstallResult(false, AppI18n.tr("Instalación cancelada por el usuario.", "Installation cancelled by user."));
             }
             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             listener.onLog("ERROR: " + msg);
@@ -219,7 +233,7 @@ public final class ChrootInstaller {
         ProgressListener listener
     ) {
         if (spec == null) {
-            return new InstallResult(false, "Especificación de contenedor inválida.");
+            return new InstallResult(false, AppI18n.tr("Especificación de contenedor inválida.", "Invalid container specification."));
         }
         if (spec.isDefaultLegacy) {
             return installRoot(context, spec.release, spec.rootfsPath, spec.entryScriptPath, cancelled, listener);
@@ -229,15 +243,22 @@ public final class ChrootInstaller {
         boolean imageMountedForInstall = false;
         boolean installSucceeded = false;
         try {
-            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+            if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
 
-            listener.onProgress(2, "Verificando acceso root...");
+            listener.onProgress(2, AppI18n.tr("Verificando acceso root...", "Checking root access..."));
             suBin = ChrootManager.resolveWorkingSuPath();
             ChrootManager.ExecResult idCheck = ChrootManager.execWithBinary(suBin, false, "id -u", 6);
             if (!idCheck.isOk() || !idCheck.stdout.trim().equals("0")) {
-                return new InstallResult(false, "No se detectó acceso root (su). Concede permisos en Magisk/KernelSU.");
+                return new InstallResult(false, AppI18n.tr(
+                    "No se detectó acceso root (su). Concede permisos en Magisk/KernelSU.",
+                    "Root access (su) not detected. Grant permissions in Magisk/KernelSU."
+                ));
             }
-            listener.onLog("Root verificado (" + suBin + ") • Contenedor: " + spec.name + " [" + spec.getStorageBadge() + "]");
+            listener.onLog(AppI18n.trf(
+                "Root verificado (%s) • Contenedor: %s [%s]",
+                "Root verified (%s) • Container: %s [%s]",
+                suBin, spec.name, spec.getStorageBadge()
+            ));
 
             InstallResult dlRes = downloadVerifiedRootfs(spec.release, cacheTarXz, cancelled, listener);
             if (!dlRes.success) {
@@ -245,61 +266,77 @@ public final class ChrootInstaller {
             }
 
             if (spec.isImageContainer()) {
-                listener.onProgress(63, "Creando imagen ext4 sparse (" + RootContainerManager.formatSizeMb(spec.imageSizeMb) + ")...");
-                listener.onLog("Formateando imagen " + spec.imagePath + " (ext4 sparse, " + spec.imageSizeMb + " MB)...");
+                listener.onProgress(63, AppI18n.trf(
+                    "Creando imagen ext4 sparse (%s)...",
+                    "Creating sparse ext4 image (%s)...",
+                    RootContainerManager.formatSizeMb(spec.imageSizeMb)
+                ));
+                listener.onLog(AppI18n.trf(
+                    "Formateando imagen %s (ext4 sparse, %d MB)...",
+                    "Formatting image %s (sparse ext4, %d MB)...",
+                    spec.imagePath, spec.imageSizeMb
+                ));
                 ChrootManager.ExecResult imgRes = ChrootManager.execWithBinary(
                     suBin, false, RootContainerManager.buildCreateExt4ImageCommand(spec), 60);
                 if (!imgRes.isOk()) {
-                    return new InstallResult(false, "Error creando/montando imagen .img: "
+                    return new InstallResult(false, AppI18n.tr("Error creando/montando imagen .img: ", "Error creating/mounting .img image: ")
                         + (imgRes.stderr.isEmpty() ? imgRes.stdout : imgRes.stderr));
                 }
                 imageMountedForInstall = true;
-                listener.onLog("Imagen ext4 montada en " + spec.rootfsPath + " (" + imgRes.stdout.trim() + ")");
+                listener.onLog(AppI18n.trf(
+                    "Imagen ext4 montada en %s (%s)",
+                    "ext4 image mounted at %s (%s)",
+                    spec.rootfsPath, imgRes.stdout.trim()
+                ));
             } else {
-                listener.onProgress(64, "Preparando directorio " + spec.rootfsPath + "...");
+                listener.onProgress(64, AppI18n.trf("Preparando directorio %s...", "Preparing directory %s...", spec.rootfsPath));
                 ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 20);
                 String qChroot = ChrootManager.shellQuote(spec.rootfsPath);
                 ChrootManager.ExecResult mkdirRes = ChrootManager.execWithBinary(
                     suBin, false, "mkdir -p " + qChroot + " && chmod 755 " + qChroot, 10);
                 if (!mkdirRes.isOk()) {
-                    return new InstallResult(false, "Error creando directorio del contenedor: " + mkdirRes.stderr);
+                    return new InstallResult(false, AppI18n.tr("Error creando directorio del contenedor: ", "Error creating container directory: ") + mkdirRes.stderr);
                 }
             }
 
-            listener.onProgress(68, "Descomprimiendo Debian " + spec.release + " (tar.xz)...");
-            listener.onLog("Extrayendo rootfs en " + spec.rootfsPath + "...");
+            listener.onProgress(68, AppI18n.trf("Descomprimiendo Debian %s (tar.xz)...", "Extracting Debian %s (tar.xz)...", spec.release));
+            listener.onLog(AppI18n.trf("Extrayendo rootfs en %s...", "Extracting rootfs into %s...", spec.rootfsPath));
             extractTarXzToRoot(suBin, cacheTarXz, spec.rootfsPath, cancelled, listener);
-            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
-            listener.onLog("Extracción de rootfs finalizada.");
+            if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
+            listener.onLog(AppI18n.tr("Extracción de rootfs finalizada.", "Rootfs extraction finished."));
 
-            listener.onProgress(90, "Aplicando configuración del contenedor...");
+            listener.onProgress(90, AppI18n.tr("Aplicando configuración del contenedor...", "Applying container configuration..."));
             String postCmd = buildPostInstallCommand(spec.rootfsPath, spec.id);
             ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, false, postCmd, 20);
             if (!postRes.isOk()) {
-                return new InstallResult(false, "Error en configuración post-instalación: " + postRes.stderr);
+                return new InstallResult(false, AppI18n.tr("Error en configuración post-instalación: ", "Post-install configuration error: ") + postRes.stderr);
             }
-            listener.onLog("Hostname '" + spec.id + "', DNS, grupos Android y APT configurados.");
+            listener.onLog(AppI18n.trf(
+                "Hostname '%s', DNS, grupos Android y APT configurados.",
+                "Hostname '%s', DNS, Android groups, and APT configured.",
+                spec.id
+            ));
 
-            listener.onProgress(95, "Generando lanzador " + spec.entryScriptPath + "...");
+            listener.onProgress(95, AppI18n.trf("Generando lanzador %s...", "Generating launcher %s...", spec.entryScriptPath));
             ChrootManager.ExecResult scriptRes = RootContainerManager.installContainerEntryScript(spec);
             if (!scriptRes.isOk()) {
-                return new InstallResult(false, "Error instalando script del contenedor: " + scriptRes.stderr);
+                return new InstallResult(false, AppI18n.tr("Error instalando script del contenedor: ", "Error installing container script: ") + scriptRes.stderr);
             }
-            listener.onLog("Lanzador " + spec.entryScriptPath + " listo.");
+            listener.onLog(AppI18n.trf("Lanzador %s listo.", "Launcher %s ready.", spec.entryScriptPath));
 
             if (imageMountedForInstall) {
-                listener.onProgress(98, "Sincronizando y desmontando imagen .img...");
+                listener.onProgress(98, AppI18n.tr("Sincronizando y desmontando imagen .img...", "Syncing and unmounting .img image..."));
                 ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 25);
                 imageMountedForInstall = false;
-                listener.onLog("Imagen .img sincronizada y desmontada limpiamente.");
+                listener.onLog(AppI18n.tr("Imagen .img sincronizada y desmontada limpiamente.", ".img image synced and unmounted cleanly."));
             }
 
             installSucceeded = true;
-            listener.onProgress(100, "Contenedor '" + spec.name + "' (Debian " + spec.release + ") listo.");
-            return new InstallResult(true, "Contenedor '" + spec.name + "' instalado correctamente.");
+            listener.onProgress(100, AppI18n.trf("Contenedor '%s' (Debian %s) listo.", "Container '%s' (Debian %s) ready.", spec.name, spec.release));
+            return new InstallResult(true, AppI18n.trf("Contenedor '%s' instalado correctamente.", "Container '%s' installed successfully.", spec.name));
         } catch (Exception e) {
             if (cancelled.get()) {
-                return new InstallResult(false, "Instalación cancelada por el usuario.");
+                return new InstallResult(false, AppI18n.tr("Instalación cancelada por el usuario.", "Installation cancelled by user."));
             }
             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             listener.onLog("ERROR: " + msg);
@@ -337,75 +374,81 @@ public final class ChrootInstaller {
         ProgressListener listener
     ) {
         if (spec == null) {
-            return new InstallResult(false, "Especificación de espacio PRoot inválida.");
+            return new InstallResult(false, AppI18n.tr("Especificación de espacio PRoot inválida.", "Invalid PRoot space specification."));
         }
         String release = spec.release;
         File cacheTarXz = new File(context.getCacheDir(), "debian-proot-" + spec.id + "-rootfs.tar.xz");
         File rootfsDir = spec.getRootfsDir(context);
         File launcherScript = spec.getLauncherScript(context);
         try {
-            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+            if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
 
-            listener.onProgress(2, "Verificando motor PRoot integrado...");
+            listener.onProgress(2, AppI18n.tr("Verificando motor PRoot integrado...", "Checking built-in PRoot engine..."));
             File prootBin = ProotManager.getProotBinary(context);
             File loaderBin = ProotManager.getLoaderBinary(context);
             if (!prootBin.exists() || !prootBin.canExecute() || !loaderBin.exists() || !loaderBin.canExecute()) {
-                return new InstallResult(false, "Motor PRoot no disponible o sin permisos de ejecución en "
-                    + context.getApplicationInfo().nativeLibraryDir);
+                return new InstallResult(false, AppI18n.tr(
+                    "Motor PRoot no disponible o sin permisos de ejecución en ",
+                    "PRoot engine unavailable or not executable in "
+                ) + context.getApplicationInfo().nativeLibraryDir);
             }
-            listener.onLog("PRoot verificado: " + prootBin.getAbsolutePath());
+            listener.onLog(AppI18n.tr("PRoot verificado: ", "PRoot verified: ") + prootBin.getAbsolutePath());
 
             InstallResult dlRes = downloadVerifiedRootfs(release, cacheTarXz, cancelled, listener);
             if (!dlRes.success) {
                 return dlRes;
             }
 
-            listener.onProgress(63, "Preparando directorio del espacio " + spec.name + "...");
+            listener.onProgress(63, AppI18n.trf("Preparando directorio del espacio %s...", "Preparing directory for space %s...", spec.name));
             TarExtractor.deleteRecursivelyNoFollow(rootfsDir);
             if (!rootfsDir.mkdirs()) {
-                return new InstallResult(false, "No se pudo crear el directorio interno " + rootfsDir);
+                return new InstallResult(false, AppI18n.tr("No se pudo crear el directorio interno ", "Could not create internal directory ") + rootfsDir);
             }
             TarExtractor.setMode(rootfsDir, 0755);
 
-            listener.onProgress(65, "Descomprimiendo Debian " + release + " en " + spec.name + "...");
-            listener.onLog("Extrayendo rootfs en " + rootfsDir.getAbsolutePath() + " (puede tardar 1-2 min)...");
+            listener.onProgress(65, AppI18n.trf("Descomprimiendo Debian %s en %s...", "Extracting Debian %s into %s...", release, spec.name));
+            listener.onLog(AppI18n.trf(
+                "Extrayendo rootfs en %s (puede tardar 1-2 min)...",
+                "Extracting rootfs into %s (may take 1-2 min)...",
+                rootfsDir.getAbsolutePath()
+            ));
             final long totalBytes = Math.max(1L, cacheTarXz.length());
             TarExtractor.extractTarXz(cacheTarXz, rootfsDir, true, cancelled, (entries, bytesRead) -> {
                 int pct = 65 + (int) ((bytesRead * 25L) / totalBytes);
                 listener.onProgress(Math.min(90, pct),
-                    "Extrayendo archivos sin root (" + entries + " entradas)...");
+                    AppI18n.trf("Extrayendo archivos sin root (%d entradas)...", "Extracting rootless files (%d entries)...", entries));
             });
-            if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
-            listener.onLog("Extracción PRoot finalizada.");
+            if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
+            listener.onLog(AppI18n.tr("Extracción PRoot finalizada.", "PRoot extraction finished."));
 
-            listener.onProgress(92, "Configurando DNS, APT y /proc virtual...");
+            listener.onProgress(92, AppI18n.tr("Configurando DNS, APT y /proc virtual...", "Configuring DNS, APT, and virtual /proc..."));
             ProotManager.configureRootfs(rootfsDir, spec.getPromptHost());
-            listener.onLog("Configuración post-instalación PRoot aplicada.");
+            listener.onLog(AppI18n.tr("Configuración post-instalación PRoot aplicada.", "PRoot post-install configuration applied."));
 
-            listener.onProgress(95, "Verificando compatibilidad seccomp de PRoot...");
+            listener.onProgress(95, AppI18n.tr("Verificando compatibilidad seccomp de PRoot...", "Checking PRoot seccomp compatibility..."));
             boolean disableSeccomp = false;
             if (!ProotManager.testProotRuntime(context, rootfsDir, false)) {
-                listener.onLog("Aviso: probando PRoot con PROOT_NO_SECCOMP=1...");
+                listener.onLog(AppI18n.tr("Aviso: probando PRoot con PROOT_NO_SECCOMP=1...", "Warning: testing PRoot with PROOT_NO_SECCOMP=1..."));
                 if (ProotManager.testProotRuntime(context, rootfsDir, true)) {
                     disableSeccomp = true;
-                    listener.onLog("Compatibilidad PROOT_NO_SECCOMP=1 activada automáticamente.");
+                    listener.onLog(AppI18n.tr("Compatibilidad PROOT_NO_SECCOMP=1 activada automáticamente.", "PROOT_NO_SECCOMP=1 compatibility enabled automatically."));
                 } else {
-                    listener.onLog("Aviso: PRoot /bin/true no devolvió 0 en la prueba rápida.");
+                    listener.onLog(AppI18n.tr("Aviso: PRoot /bin/true no devolvió 0 en la prueba rápida.", "Warning: PRoot /bin/true did not return 0 during quick check."));
                 }
             } else {
-                listener.onLog("Prueba PRoot (/bin/true) exitosa con seccomp habilitado.");
+                listener.onLog(AppI18n.tr("Prueba PRoot (/bin/true) exitosa con seccomp habilitado.", "PRoot check (/bin/true) succeeded with seccomp enabled."));
             }
             new TerminalSettings(context).setProotDisableSeccomp(disableSeccomp);
 
-            listener.onProgress(97, "Generando script lanzador PRoot...");
+            listener.onProgress(97, AppI18n.tr("Generando script lanzador PRoot...", "Generating PRoot launcher script..."));
             File script = ProotManager.installLauncherScript(context, rootfsDir, launcherScript, disableSeccomp);
-            listener.onLog("Lanzador generado: " + script.getAbsolutePath());
+            listener.onLog(AppI18n.tr("Lanzador generado: ", "Launcher generated: ") + script.getAbsolutePath());
 
-            listener.onProgress(100, "Espacio «" + spec.name + "» (Debian " + release + ") listo.");
-            return new InstallResult(true, "Espacio «" + spec.name + "» instalado en " + rootfsDir.getAbsolutePath());
+            listener.onProgress(100, AppI18n.trf("Espacio «%s» (Debian %s) listo.", "Space \"%s\" (Debian %s) ready.", spec.name, release));
+            return new InstallResult(true, AppI18n.trf("Espacio «%s» instalado en %s", "Space \"%s\" installed at %s", spec.name, rootfsDir.getAbsolutePath()));
         } catch (Exception e) {
             if (cancelled.get()) {
-                return new InstallResult(false, "Instalación cancelada por el usuario.");
+                return new InstallResult(false, AppI18n.tr("Instalación cancelada por el usuario.", "Installation cancelled by user."));
             }
             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             listener.onLog("ERROR: " + msg);
@@ -426,53 +469,61 @@ public final class ChrootInstaller {
         ProgressListener listener
     ) throws Exception {
         String arch = detectDebianArch();
-        listener.onLog("Arquitectura detectada: " + arch + " | Debian: " + release);
+        listener.onLog(AppI18n.trf("Arquitectura detectada: %s | Debian: %s", "Detected architecture: %s | Debian: %s", arch, release));
 
-        if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+        if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
 
-        listener.onProgress(6, "Consultando índice oficial LinuxContainers...");
+        listener.onProgress(6, AppI18n.tr("Consultando índice oficial LinuxContainers...", "Querying official LinuxContainers index..."));
         String indexText = fetchString(LXC_INDEX_URL, cancelled);
         String imagePath = parseLxcIndex(indexText, release, arch);
         if (imagePath == null) {
-            return new InstallResult(false, "No se encontró imagen Debian " + release + " (" + arch + ") en el índice.");
+            return new InstallResult(false, AppI18n.trf(
+                "No se encontró imagen Debian %s (%s) en el índice.",
+                "Debian %s (%s) image not found in index.",
+                release, arch
+            ));
         }
         String imageDirUrl = LXC_BASE_URL + imagePath;
-        listener.onLog("Imagen seleccionada: " + imageDirUrl);
+        listener.onLog(AppI18n.tr("Imagen seleccionada: ", "Selected image: ") + imageDirUrl);
 
-        if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+        if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
 
-        listener.onProgress(10, "Descargando SHA256SUMS...");
+        listener.onProgress(10, AppI18n.tr("Descargando SHA256SUMS...", "Downloading SHA256SUMS..."));
         String shaText = fetchString(imageDirUrl + "SHA256SUMS", cancelled);
         String expectedSha = parseSha256Sums(shaText, "rootfs.tar.xz");
         if (expectedSha == null) {
-            return new InstallResult(false, "No se encontró hash SHA-256 para rootfs.tar.xz.");
+            return new InstallResult(false, AppI18n.tr("No se encontró hash SHA-256 para rootfs.tar.xz.", "SHA-256 hash not found for rootfs.tar.xz."));
         }
-        listener.onLog("SHA-256 esperado: " + expectedSha.substring(0, 16) + "...");
+        listener.onLog(AppI18n.tr("SHA-256 esperado: ", "Expected SHA-256: ") + expectedSha.substring(0, 16) + "...");
 
-        listener.onProgress(12, "Descargando rootfs.tar.xz...");
+        listener.onProgress(12, AppI18n.tr("Descargando rootfs.tar.xz...", "Downloading rootfs.tar.xz..."));
         String rootfsUrl = imageDirUrl + "rootfs.tar.xz";
         downloadFile(rootfsUrl, cacheTarXz, cancelled, (downloaded, total) -> {
             if (total > 0) {
                 int pct = 12 + (int) ((downloaded * 46L) / total);
-                String msg = String.format(Locale.US, "Descargando rootfs: %.1f / %.1f MB",
+                String msg = AppI18n.trf("Descargando rootfs: %.1f / %.1f MB", "Downloading rootfs: %.1f / %.1f MB",
                     downloaded / (1024.0 * 1024.0), total / (1024.0 * 1024.0));
                 listener.onProgress(Math.min(58, pct), msg);
             } else {
-                String msg = String.format(Locale.US, "Descargando rootfs: %.1f MB",
+                String msg = AppI18n.trf("Descargando rootfs: %.1f MB", "Downloading rootfs: %.1f MB",
                     downloaded / (1024.0 * 1024.0));
                 listener.onProgress(35, msg);
             }
         });
-        if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
-        listener.onLog("Descarga completada (" + (cacheTarXz.length() / (1024 * 1024)) + " MB)");
+        if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
+        listener.onLog(AppI18n.trf("Descarga completada (%d MB)", "Download completed (%d MB)", (cacheTarXz.length() / (1024 * 1024))));
 
-        listener.onProgress(60, "Verificando integridad SHA-256...");
+        listener.onProgress(60, AppI18n.tr("Verificando integridad SHA-256...", "Verifying SHA-256 integrity..."));
         String actualSha = computeFileSha256(cacheTarXz, cancelled);
-        if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
+        if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
         if (!expectedSha.equalsIgnoreCase(actualSha)) {
-            return new InstallResult(false, "Error SHA-256: esperado " + expectedSha + ", obtenido " + actualSha);
+            return new InstallResult(false, AppI18n.trf(
+                "Error SHA-256: esperado %s, obtenido %s",
+                "SHA-256 mismatch: expected %s, got %s",
+                expectedSha, actualSha
+            ));
         }
-        listener.onLog("Verificación SHA-256 correcta.");
+        listener.onLog(AppI18n.tr("Verificación SHA-256 correcta.", "SHA-256 verification passed."));
         return new InstallResult(true, "OK");
     }
 
@@ -531,14 +582,14 @@ public final class ChrootInstaller {
             while ((n = xzIn.read(buffer)) != -1) {
                 if (cancelled.get()) {
                     proc.destroyForcibly();
-                    throw new IOException("Cancelado durante la extracción.");
+                    throw new IOException(AppI18n.tr("Cancelado durante la extracción.", "Cancelled during extraction."));
                 }
                 tarOut.write(buffer, 0, n);
                 long now = System.currentTimeMillis();
                 if (now - lastReportMs >= 400) {
                     lastReportMs = now;
                     int pct = 68 + (int) ((cis.bytesRead * 21L) / totalBytes);
-                    listener.onProgress(Math.min(89, pct), "Extrayendo Debian rootfs...");
+                    listener.onProgress(Math.min(89, pct), AppI18n.tr("Extrayendo Debian rootfs...", "Extracting Debian rootfs..."));
                 }
             }
             tarOut.flush();
@@ -555,12 +606,16 @@ public final class ChrootInstaller {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             proc.destroyForcibly();
-            throw new IOException("Extracción interrumpida.");
+            throw new IOException(AppI18n.tr("Extracción interrumpida.", "Extraction interrupted."));
         }
 
         if (rc != 0) {
             String err = new String(errBuf.toByteArray(), StandardCharsets.UTF_8).trim();
-            throw new IOException("tar falló (exit " + rc + "): " + (err.isEmpty() ? "sin detalles" : err));
+            throw new IOException(AppI18n.trf(
+                "tar falló (exit %d): %s",
+                "tar failed (exit %d): %s",
+                rc, err.isEmpty() ? AppI18n.tr("sin detalles", "no details") : err
+            ));
         }
     }
 
@@ -588,7 +643,7 @@ public final class ChrootInstaller {
         URL current = new URL(urlStr);
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (cancelled != null && cancelled.get()) {
-                throw new IOException("Cancelado");
+                throw new IOException(AppI18n.tr("Cancelado", "Cancelled"));
             }
             HttpURLConnection conn = (HttpURLConnection) current.openConnection();
             conn.setInstanceFollowRedirects(false);
@@ -604,18 +659,26 @@ public final class ChrootInstaller {
                 String location = conn.getHeaderField("Location");
                 conn.disconnect();
                 if (location == null || location.isEmpty()) {
-                    throw new IOException("Redirect " + code + " sin cabecera Location");
+                    throw new IOException(AppI18n.trf(
+                        "Redirect %d sin cabecera Location",
+                        "Redirect %d missing Location header",
+                        code
+                    ));
                 }
                 current = new URL(current, location);
                 continue;
             }
             if (code < 200 || code >= 300) {
                 conn.disconnect();
-                throw new IOException("HTTP " + code + " al descargar " + current);
+                throw new IOException(AppI18n.trf(
+                    "HTTP %d al descargar %s",
+                    "HTTP %d downloading %s",
+                    code, current
+                ));
             }
             return conn;
         }
-        throw new IOException("Demasiados redirects desde " + urlStr);
+        throw new IOException(AppI18n.tr("Demasiados redirects desde ", "Too many redirects from ") + urlStr);
     }
 
     private static String fetchString(String urlStr, AtomicBoolean cancelled) throws IOException {
@@ -626,7 +689,7 @@ public final class ChrootInstaller {
             int n;
             while ((n = is.read(buf)) != -1) {
                 if (cancelled != null && cancelled.get()) {
-                    throw new IOException("Cancelado");
+                    throw new IOException(AppI18n.tr("Cancelado", "Cancelled"));
                 }
                 baos.write(buf, 0, n);
             }
@@ -647,7 +710,7 @@ public final class ChrootInstaller {
             int n;
             while ((n = is.read(buf)) != -1) {
                 if (cancelled != null && cancelled.get()) {
-                    throw new IOException("Cancelado");
+                    throw new IOException(AppI18n.tr("Cancelado", "Cancelled"));
                 }
                 fos.write(buf, 0, n);
                 downloaded += n;
@@ -671,7 +734,7 @@ public final class ChrootInstaller {
             int n;
             while ((n = is.read(buf)) != -1) {
                 if (cancelled != null && cancelled.get()) {
-                    throw new IOException("Cancelado");
+                    throw new IOException(AppI18n.tr("Cancelado", "Cancelled"));
                 }
                 md.update(buf, 0, n);
             }

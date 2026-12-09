@@ -407,8 +407,10 @@ public final class TerminalSession extends TerminalOutput {
 
         private static final int MAX_BYTES_PER_DISPATCH = 512 * 1024;
         private static final long MAX_DISPATCH_NS = 12_000_000L;
+        private static final long MAX_BURST_DEFER_NS = 48_000_000L;
 
         final byte[] mReceiveBuffer = new byte[32 * 1024];
+        private long mBurstStartNs = 0L;
 
         @Override
         public void handleMessage(Message msg) {
@@ -426,10 +428,15 @@ public final class TerminalSession extends TerminalOutput {
                     break;
                 }
             }
-            if (mProcessToTerminalIOQueue.hasData()) {
+            boolean moreQueued = mProcessToTerminalIOQueue.hasData();
+            if (moreQueued) {
+                if (mBurstStartNs == 0L) mBurstStartNs = startNs;
                 sendEmptyMessage(MSG_NEW_INPUT);
+            } else {
+                mBurstStartNs = 0L;
             }
-            if (totalRead > 0 || msg.what == MSG_DEFERRED_SCREEN_UPDATE) {
+            boolean deferForBurst = moreQueued && (System.nanoTime() - mBurstStartNs) < MAX_BURST_DEFER_NS;
+            if (!deferForBurst && (totalRead > 0 || msg.what == MSG_DEFERRED_SCREEN_UPDATE)) {
                 long deferMs = mEmulator.getDeferredScreenUpdateDelayMs();
                 removeMessages(MSG_DEFERRED_SCREEN_UPDATE);
                 if (deferMs <= 0L) {

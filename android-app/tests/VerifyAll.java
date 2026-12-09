@@ -1,3 +1,4 @@
+import com.debianchroot.term.AppI18n;
 import com.debianchroot.term.BackupManager;
 import com.debianchroot.term.BootReceiver;
 import com.debianchroot.term.ChrootInstaller;
@@ -175,7 +176,8 @@ public final class VerifyAll {
         testCleanMultiLineSelectionCopy();
         testRustHybridNativeCoreContract();
         testProotSpaceManagerAndUnifiedSpacesContract();
-        System.out.println("ALL 38 VERIFICATION TESTS PASSED.");
+        testBilingualLocalizationContract();
+        System.out.println("ALL 39 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -1483,8 +1485,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"19\"") && manifest.contains("android:versionName=\"2.5.6\""),
-            "AndroidManifest must bump versionCode=19 / versionName=2.5.6");
+        check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"2.5.7\""),
+            "AndroidManifest must bump versionCode=20 / versionName=2.5.7");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3119,6 +3121,78 @@ public final class VerifyAll {
             "DebianTermService.createProotSpaceSession must be public");
 
         System.out.println("[PASS] Test 38: ProotSpaceManager multi-space serialization, delete guards, sh -n launcher & service contracts");
+    }
+
+    private static void testBilingualLocalizationContract() throws Exception {
+        String prevLang = AppI18n.getConfiguredLanguage();
+        try {
+            // 1. Normalization
+            check(AppI18n.LANG_SYSTEM.equals(AppI18n.normalizeLanguage(null)), "null should normalize to system");
+            check(AppI18n.LANG_SYSTEM.equals(AppI18n.normalizeLanguage("fr")), "unknown should normalize to system");
+            check(AppI18n.LANG_ES.equals(AppI18n.normalizeLanguage("es-CL")), "es-CL should normalize to es");
+            check(AppI18n.LANG_EN.equals(AppI18n.normalizeLanguage("EN_US")), "EN_US should normalize to en");
+
+            // 2. Spanish mode
+            AppI18n.setLanguage(AppI18n.LANG_ES);
+            check(AppI18n.isSpanish(), "LANG_ES must report isSpanish=true");
+            check("Abrir".equals(AppI18n.tr("Abrir", "Open")), "tr() should return Spanish in es mode");
+            check("Activar Wake".equals(DebianTermService.formatWakeActionLabel(false)), "Wake action label ES mismatch");
+            check(TerminalSettings.getGuiResolutionDisplayLabel("fit").contains("Ajustar"), "GUI fit label ES mismatch");
+            check("Sistema principal".equals(RootContainerManager.ContainerSpec.createDefaultLegacy("/data/local/debian", "/data/local/bin/debian").name), "Legacy container name ES mismatch");
+            check(SnippetManager.getDefaultSnippets().get(0).title.contains("Actualizar"), "Default snippet ES mismatch");
+
+            // 3. English mode
+            AppI18n.setLanguage(AppI18n.LANG_EN);
+            check(!AppI18n.isSpanish(), "LANG_EN must report isSpanish=false");
+            check("Open".equals(AppI18n.tr("Abrir", "Open")), "tr() should return English in en mode");
+            check("5 free".equals(AppI18n.trf("%d libres", "%d free", 5)), "trf() should format English in en mode");
+            check("Enable Wake".equals(DebianTermService.formatWakeActionLabel(false)), "Wake action label EN mismatch");
+            check(TerminalSettings.getGuiResolutionDisplayLabel("fit").contains("Fit"), "GUI fit label EN mismatch");
+            check("Main system".equals(RootContainerManager.ContainerSpec.createDefaultLegacy("/data/local/debian", "/data/local/bin/debian").name), "Legacy container name EN mismatch");
+            check(SnippetManager.getDefaultSnippets().get(0).title.contains("Update"), "Default snippet EN mismatch");
+
+            // 4. Generated shell scripts remain valid POSIX sh -n under English locale too
+            String upgScript = DebianUpgradeManager.generateReleaseUpgradeCommand("bookworm", "trixie", true);
+            String bootScript = BootReceiver.buildBootCommand("echo hi", false);
+            String setupScript = ProotManager.generateSetupStorageScript();
+            String[] scripts = { upgScript, bootScript, setupScript };
+            for (int i = 0; i < scripts.length; i++) {
+                Path tmp = Files.createTempFile("i18n-en-sh-" + i, ".sh");
+                try {
+                    Files.write(tmp, scripts[i].getBytes(StandardCharsets.UTF_8));
+                    Process p = new ProcessBuilder("sh", "-n", tmp.toString()).start();
+                    int code = p.waitFor();
+                    check(code == 0, "English localized shell script #" + i + " failed sh -n with code " + code);
+                } finally {
+                    Files.deleteIfExists(tmp);
+                }
+            }
+
+            // 5. Android res/values/strings.xml (EN) & res/values-es/strings.xml (ES) parity
+            File enXml = new File("res/values/strings.xml");
+            File esXml = new File("res/values-es/strings.xml");
+            check(enXml.isFile() && esXml.isFile(), "Both res/values/strings.xml and res/values-es/strings.xml must exist");
+            String enText = new String(Files.readAllBytes(enXml.toPath()), StandardCharsets.UTF_8);
+            String esText = new String(Files.readAllBytes(esXml.toPath()), StandardCharsets.UTF_8);
+            String[] requiredKeys = {
+                "app_name", "copy_text", "paste_text", "text_selection_more",
+                "notification_channel_name", "notification_title", "action_exit", "action_wake_lock"
+            };
+            for (String key : requiredKeys) {
+                check(enText.contains("name=\"" + key + "\""), "Missing key in res/values/strings.xml: " + key);
+                check(esText.contains("name=\"" + key + "\""), "Missing key in res/values-es/strings.xml: " + key);
+            }
+            check(enText.contains(">Copy<") && esText.contains(">Copiar<"), "copy_text EN/ES values mismatch");
+            check(enText.contains(">Exit<") && esText.contains(">Salir<"), "action_exit EN/ES values mismatch");
+
+            // 6. Reflection contract for runtime locale refresh on DebianTermService & MainActivity
+            Method refreshNotif = DebianTermService.class.getMethod("refreshNotificationLocale");
+            check(Modifier.isPublic(refreshNotif.getModifiers()), "DebianTermService.refreshNotificationLocale must be public");
+        } finally {
+            AppI18n.setLanguage(prevLang);
+        }
+
+        System.out.println("[PASS] Test 39: Bilingual Spanish/English i18n engine, Android XML resources parity & EN POSIX scripts");
     }
 
     private static String fetchText(String urlStr) throws Exception {

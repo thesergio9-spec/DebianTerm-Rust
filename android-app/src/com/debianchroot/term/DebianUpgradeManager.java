@@ -301,7 +301,10 @@ public final class DebianUpgradeManager {
             "        if [ \"$ATTEMPT\" -ge 3 ]; then\n" +
             "            return 1\n" +
             "        fi\n" +
-            "        echo \"⚠ Reintentando paso APT ($ATTEMPT/3) tras recuperar estado de dpkg...\"\n" +
+            "        echo \"" + AppI18n.tr(
+                "⚠ Reintentando paso APT ($ATTEMPT/3) tras recuperar estado de dpkg...",
+                "⚠ Retrying APT step ($ATTEMPT/3) after recovering dpkg state..."
+            ) + "\"\n" +
             "        if [ -s /var/lib/dpkg/status ]; then\n" +
             "            rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n" +
             "        fi\n" +
@@ -310,7 +313,10 @@ public final class DebianUpgradeManager {
             "        ATTEMPT=$((ATTEMPT + 1))\n" +
             "    done\n" +
             "}\n" +
-            "echo '=== Actualización segura de paquetes Debian ==='\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "=== Actualización segura de paquetes Debian ===",
+                "=== Safe Debian package upgrade ==="
+            )) + "\n" +
             "if [ ! -s /etc/resolv.conf ]; then\n" +
             "    printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > /etc/resolv.conf 2>/dev/null || true\n" +
             "fi\n" +
@@ -323,7 +329,10 @@ public final class DebianUpgradeManager {
             "export DEBIAN_FRONTEND=noninteractive\n" +
             "export APT_LISTCHANGES_FRONTEND=none\n" +
             "export NEEDRESTART_MODE=l\n" +
-            "echo '[1/3] Reparando configuraciones pendientes de dpkg...'\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "[1/3] Reparando configuraciones pendientes de dpkg...",
+                "[1/3] Fixing pending dpkg configurations..."
+            )) + "\n" +
             "if [ -s /var/lib/dpkg/status ]; then\n" +
             "    rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n" +
             "fi\n" +
@@ -333,9 +342,15 @@ public final class DebianUpgradeManager {
             "        printf '%s\\n' \"$pkg\"\n" +
             "    fi\n" +
             "done | sort -u > \"$PRE_RC_FILE\") || true\n" +
-            "echo '[2/3] Actualizando índices APT...'\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "[2/3] Actualizando índices APT...",
+                "[2/3] Updating APT package indexes..."
+            )) + "\n" +
             "apt-get update\n" +
-            "echo '[3/3] Aplicando actualizaciones de paquetes (conservando tus configuraciones)...'\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "[3/3] Aplicando actualizaciones de paquetes (conservando tus configuraciones)...",
+                "[3/3] Applying package upgrades (preserving your configuration files)..."
+            )) + "\n" +
             "run_apt_safe apt-get full-upgrade -y"
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n" +
@@ -348,21 +363,36 @@ public final class DebianUpgradeManager {
             "    fi\n" +
             "done || true)\"\n" +
             "if [ -n \"$NEW_RC_PKGS\" ]; then\n" +
-            "    echo 'Limpiando configuraciones residuales (rc) de paquetes reemplazados...'\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Limpiando configuraciones residuales (rc) de paquetes reemplazados...",
+                "Purging residual config files (rc) of replaced packages..."
+            )) + "\n" +
             "    dpkg --purge $NEW_RC_PKGS || true\n" +
             "fi\n" +
             "apt-get clean || true\n" +
             "POST_AUDIT=\"$(dpkg --audit 2>/dev/null || true)\"\n" +
             "echo ''\n" +
-            "echo '=== ✓ Paquetes actualizados correctamente ==='\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "=== ✓ Paquetes actualizados correctamente ===",
+                "=== ✓ Packages upgraded successfully ==="
+            )) + "\n" +
             "grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null || true\n" +
             "if [ -z \"$POST_AUDIT\" ]; then\n" +
-            "    echo '✓ Verificación final dpkg --audit: limpio.'\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "✓ Verificación final dpkg --audit: limpio.",
+                "✓ Final dpkg --audit check: clean."
+            )) + "\n" +
             "else\n" +
-            "    echo '⚠ dpkg --audit reportó elementos pendientes:'\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "⚠ dpkg --audit reportó elementos pendientes:",
+                "⚠ dpkg --audit reported pending items:"
+            )) + "\n" +
             "    printf '%s\\n' \"$POST_AUDIT\"\n" +
             "fi\n" +
-            "echo 'Ya puedes seguir trabajando o volver al Panel de Inicio (⌂ Inicio).'\n";
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Ya puedes seguir trabajando o volver al Panel de Inicio (⌂ Inicio).",
+                "You can keep working or return to the Home panel (⌂ Home)."
+            )) + "\n";
     }
 
     /**
@@ -379,7 +409,11 @@ public final class DebianUpgradeManager {
         String to = toCodename == null ? "" : toCodename.trim().toLowerCase(Locale.US);
         if (!isSupportedUpgradePath(from, to)) {
             throw new IllegalArgumentException(
-                "Ruta de actualización no soportada: '" + from + "' -> '" + to + "'");
+                AppI18n.trf(
+                    "Ruta de actualización no soportada: '%s' -> '%s'",
+                    "Unsupported upgrade path: '%s' -> '%s'",
+                    from, to
+                ));
         }
 
         String fromLabel = codenameDisplayLabel(from);
@@ -400,7 +434,10 @@ public final class DebianUpgradeManager {
         sb.append("    RC=$?\n");
         sb.append("    if [ \"$SOURCES_SWITCHED\" = \"1\" ] && [ \"$APT_UPDATE_OK\" = \"0\" ] && [ -d \"$ROLLBACK_DIR\" ]; then\n");
         sb.append("        echo ''\n");
-        sb.append("        echo '⚠ apt-get update falló tras cambiar fuentes; restaurando /etc/apt original...'\n");
+        sb.append("        echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "⚠ apt-get update falló tras cambiar fuentes; restaurando /etc/apt original...",
+            "⚠ apt-get update failed after switching suites; restoring original /etc/apt..."
+        ))).append('\n');
         sb.append("        if [ -f \"$ROLLBACK_DIR/sources.list\" ]; then\n");
         sb.append("            cp -a \"$ROLLBACK_DIR/sources.list\" /etc/apt/sources.list 2>/dev/null || true\n");
         sb.append("        fi\n");
@@ -408,7 +445,10 @@ public final class DebianUpgradeManager {
         sb.append("            rm -rf /etc/apt/sources.list.d 2>/dev/null || true\n");
         sb.append("            cp -a \"$ROLLBACK_DIR/sources.list.d\" /etc/apt/sources.list.d 2>/dev/null || true\n");
         sb.append("        fi\n");
-        sb.append("        echo '✓ /etc/apt restaurado al estado previo sin cambios en los paquetes.'\n");
+        sb.append("        echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "✓ /etc/apt restaurado al estado previo sin cambios en los paquetes.",
+            "✓ /etc/apt restored to its previous state without package changes."
+        ))).append('\n');
         sb.append("    fi\n");
         sb.append("    rm -rf \"$ROLLBACK_DIR\" \"$PROBE_DIR\" 2>/dev/null || true\n");
         sb.append("    if [ \"$CREATED_POLICY_RC\" = \"1\" ]; then\n");
@@ -429,7 +469,10 @@ public final class DebianUpgradeManager {
         sb.append("        if [ \"$ATTEMPT\" -ge 3 ]; then\n");
         sb.append("            return 1\n");
         sb.append("        fi\n");
-        sb.append("        echo \"⚠ Reintentando paso APT ($ATTEMPT/3) tras recuperar estado de dpkg...\"\n");
+        sb.append("        echo \"").append(AppI18n.tr(
+            "⚠ Reintentando paso APT ($ATTEMPT/3) tras recuperar estado de dpkg...",
+            "⚠ Retrying APT step ($ATTEMPT/3) after recovering dpkg state..."
+        )).append("\"\n");
         sb.append("        if [ -s /var/lib/dpkg/status ]; then\n");
         sb.append("            rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n");
         sb.append("        fi\n");
@@ -439,7 +482,11 @@ public final class DebianUpgradeManager {
         sb.append("    done\n");
         sb.append("}\n");
         sb.append("echo '======================================================='\n");
-        sb.append("echo '  Actualización oficial: ").append(fromLabel).append(" -> ").append(toLabel).append("'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "  Actualización oficial: %s -> %s",
+            "  Official release upgrade: %s -> %s",
+            fromLabel, toLabel
+        ))).append('\n');
         sb.append("echo '======================================================='\n");
         sb.append("if [ ! -s /etc/resolv.conf ]; then\n");
         sb.append("    printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > /etc/resolv.conf 2>/dev/null || true\n");
@@ -453,7 +500,10 @@ public final class DebianUpgradeManager {
         sb.append("export DEBIAN_FRONTEND=noninteractive\n");
         sb.append("export APT_LISTCHANGES_FRONTEND=none\n");
         sb.append("export NEEDRESTART_MODE=l\n");
-        sb.append("echo '[1/6] Verificando integridad de dpkg y paquetes actuales...'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "[1/6] Verificando integridad de dpkg y paquetes actuales...",
+            "[1/6] Checking dpkg integrity and current packages..."
+        ))).append('\n');
         sb.append("if [ -s /var/lib/dpkg/status ]; then\n");
         sb.append("    rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n");
         sb.append("fi\n");
@@ -461,19 +511,37 @@ public final class DebianUpgradeManager {
         sb.append("apt-get -f install -y\n");
         sb.append("AUDIT_OUT=\"$(dpkg --audit 2>/dev/null || true)\"\n");
         sb.append("if [ -n \"$AUDIT_OUT\" ]; then\n");
-        sb.append("    echo 'ERROR: dpkg --audit reportó paquetes en estado inconsistente:'\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "ERROR: dpkg --audit reportó paquetes en estado inconsistente:",
+            "ERROR: dpkg --audit reported packages in an inconsistent state:"
+        ))).append('\n');
         sb.append("    printf '%s\\n' \"$AUDIT_OUT\"\n");
-        sb.append("    echo 'Corrige esos paquetes antes de cambiar de versión.'\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "Corrige esos paquetes antes de cambiar de versión.",
+            "Fix those packages before upgrading the release."
+        ))).append('\n');
         sb.append("    exit 1\n");
         sb.append("fi\n");
-        sb.append("echo '[2/6] Dejando ").append(fromLabel).append(" al día antes del salto...'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "[2/6] Dejando %s al día antes del salto...",
+            "[2/6] Bringing %s up to date before upgrading...",
+            fromLabel
+        ))).append('\n');
         sb.append("apt-get update\n");
         sb.append("run_apt_safe apt-get upgrade -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\"\n");
         sb.append("if [ ! -L /bin ]; then\n");
-        sb.append("    echo 'Instalando usrmerge requerido antes de subir a ").append(toLabel).append("...'\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "Instalando usrmerge requerido antes de subir a %s...",
+            "Installing usrmerge required before upgrading to %s...",
+            toLabel
+        ))).append('\n');
         sb.append("    run_apt_safe apt-get install -y usrmerge\n");
         sb.append("fi\n");
-        sb.append("echo '[3/6] Guardando respaldo de /etc/apt y cambiando fuentes a ").append(to).append("...'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "[3/6] Guardando respaldo de /etc/apt y cambiando fuentes a %s...",
+            "[3/6] Backing up /etc/apt and switching sources to %s...",
+            to
+        ))).append('\n');
         sb.append("mkdir -p /var/backups \"$ROLLBACK_DIR\"\n");
         sb.append("(dpkg-query -W -f='${Status}|${binary:Package}\\n' 2>/dev/null | while IFS='|' read -r st pkg; do\n");
         sb.append("    if [ \"$st\" = \"deinstall ok config-files\" ] && [ -n \"$pkg\" ]; then\n");
@@ -497,7 +565,10 @@ public final class DebianUpgradeManager {
             sb.append("        mv \"$f\" \"$DIS_DIR/$BASE\"\n");
             sb.append("        printf '%s\\n' \"$BASE\" >> \"$MOVED_REPOS_FILE\"\n");
             sb.append("        MOVED_REPOS=$((MOVED_REPOS + 1))\n");
-            sb.append("        echo \"  -> Repo de terceros pausado: $BASE\"\n");
+            sb.append("        echo \"").append(AppI18n.tr(
+                "  -> Repo de terceros pausado: $BASE",
+                "  -> Third-party repo paused: $BASE"
+            )).append("\"\n");
             sb.append("    done\n");
             sb.append("fi\n");
         }
@@ -508,14 +579,25 @@ public final class DebianUpgradeManager {
         sb.append("    sed -i \"s/${FROM_SUITE}/${TO_SUITE}/g\" /etc/apt/sources.list.d/debian.sources\n");
         sb.append("fi\n");
         sb.append("SOURCES_SWITCHED=1\n");
-        sb.append("echo '[4/6] Descargando índices de ").append(toLabel).append("...'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "[4/6] Descargando índices de %s...",
+            "[4/6] Downloading %s package indexes...",
+            toLabel
+        ))).append('\n');
         sb.append("apt-get update\n");
         sb.append("APT_UPDATE_OK=1\n");
-        sb.append("echo '[5/6] Fase 1/2: actualización mínima sin paquetes nuevos (--without-new-pkgs)...'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "[5/6] Fase 1/2: actualización mínima sin paquetes nuevos (--without-new-pkgs)...",
+            "[5/6] Phase 1/2: minimal upgrade without new packages (--without-new-pkgs)..."
+        ))).append('\n');
         sb.append("run_apt_safe apt-get upgrade --without-new-pkgs -y"
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n");
-        sb.append("echo '[6/6] Fase 2/2: actualización completa (full-upgrade) a ").append(toLabel).append("...'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "[6/6] Fase 2/2: actualización completa (full-upgrade) a %s...",
+            "[6/6] Phase 2/2: full upgrade (full-upgrade) to %s...",
+            toLabel
+        ))).append('\n');
         sb.append("run_apt_safe apt-get full-upgrade -y"
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n");
@@ -529,14 +611,20 @@ public final class DebianUpgradeManager {
         sb.append("    fi\n");
         sb.append("done || true)\"\n");
         sb.append("if [ -n \"$NEW_RC_PKGS\" ]; then\n");
-        sb.append("    echo 'Limpiando configuraciones residuales (rc) de paquetes reemplazados...'\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "Limpiando configuraciones residuales (rc) de paquetes reemplazados...",
+            "Purging residual config files (rc) of replaced packages..."
+        ))).append('\n');
         sb.append("    dpkg --purge $NEW_RC_PKGS || true\n");
         sb.append("fi\n");
         sb.append("apt-get clean || true\n");
         sb.append("REENABLED_REPOS=0\n");
         sb.append("STILL_PAUSED_REPOS=0\n");
         sb.append("if [ \"$MOVED_REPOS\" -gt 0 ] && [ -s \"$MOVED_REPOS_FILE\" ] && [ -d \"$DIS_DIR\" ]; then\n");
-        sb.append("    echo \"Validando y reactivando repos de terceros compatibles con $TO_SUITE...\"\n");
+        sb.append("    echo \"").append(AppI18n.tr(
+            "Validando y reactivando repos de terceros compatibles con $TO_SUITE...",
+            "Validating and re-enabling third-party repos compatible with $TO_SUITE..."
+        )).append("\"\n");
         sb.append("    while IFS= read -r BASE; do\n");
         sb.append("        [ -n \"$BASE\" ] || continue\n");
         sb.append("        SRC_FILE=\"$DIS_DIR/$BASE\"\n");
@@ -548,10 +636,16 @@ public final class DebianUpgradeManager {
         sb.append("            mv \"$PROBE_DIR/$BASE\" \"/etc/apt/sources.list.d/$BASE\"\n");
         sb.append("            rm -f \"$SRC_FILE\"\n");
         sb.append("            REENABLED_REPOS=$((REENABLED_REPOS + 1))\n");
-        sb.append("            echo \"  ✓ Repo externo actualizado y reactivado ($TO_SUITE): $BASE\"\n");
+        sb.append("            echo \"").append(AppI18n.tr(
+            "  ✓ Repo externo actualizado y reactivado ($TO_SUITE): $BASE",
+            "  ✓ External repo updated and re-enabled ($TO_SUITE): $BASE"
+        )).append("\"\n");
         sb.append("        else\n");
         sb.append("            STILL_PAUSED_REPOS=$((STILL_PAUSED_REPOS + 1))\n");
-        sb.append("            echo \"  ⚠ Repo externo sin soporte aún para $TO_SUITE (sigue pausado): $BASE\"\n");
+        sb.append("            echo \"").append(AppI18n.tr(
+            "  ⚠ Repo externo sin soporte aún para $TO_SUITE (sigue pausado): $BASE",
+            "  ⚠ External repo does not support $TO_SUITE yet (still paused): $BASE"
+        )).append("\"\n");
         sb.append("        fi\n");
         sb.append("    done < \"$MOVED_REPOS_FILE\"\n");
         sb.append("    rm -rf \"$PROBE_DIR\" 2>/dev/null || true\n");
@@ -576,29 +670,60 @@ public final class DebianUpgradeManager {
         sb.append("done\n");
         sb.append("echo ''\n");
         sb.append("echo '======================================================='\n");
-        sb.append("echo '  ✓ ¡Actualización a ").append(toLabel).append(" completada!'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "  ✓ ¡Actualización a %s completada!",
+            "  ✓ Upgrade to %s completed!",
+            toLabel
+        ))).append('\n');
         sb.append("echo '======================================================='\n");
         sb.append("grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null || true\n");
         sb.append("if [ -z \"$POST_AUDIT\" ]; then\n");
-        sb.append("    echo '✓ Verificación final dpkg --audit: limpio.'\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "✓ Verificación final dpkg --audit: limpio.",
+            "✓ Final dpkg --audit check: clean."
+        ))).append('\n');
         sb.append("else\n");
-        sb.append("    echo '⚠ dpkg --audit reportó elementos pendientes:'\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "⚠ dpkg --audit reportó elementos pendientes:",
+            "⚠ dpkg --audit reported pending items:"
+        ))).append('\n');
         sb.append("    printf '%s\\n' \"$POST_AUDIT\"\n");
         sb.append("fi\n");
-        sb.append("echo \"Respaldo /etc/apt guardado en: $APT_BAK\"\n");
+        sb.append("echo \"").append(AppI18n.tr(
+            "Respaldo /etc/apt guardado en: $APT_BAK",
+            "/etc/apt backup saved to: $APT_BAK"
+        )).append("\"\n");
         sb.append("if [ \"$REENABLED_REPOS\" -gt 0 ]; then\n");
-        sb.append("    echo \"✓ Repos de terceros migrados a $TO_SUITE y reactivados automáticamente: $REENABLED_REPOS\"\n");
+        sb.append("    echo \"").append(AppI18n.tr(
+            "✓ Repos de terceros migrados a $TO_SUITE y reactivados automáticamente: $REENABLED_REPOS",
+            "✓ Third-party repos migrated to $TO_SUITE and automatically re-enabled: $REENABLED_REPOS"
+        )).append("\"\n");
         sb.append("fi\n");
         sb.append("if [ \"$STILL_PAUSED_REPOS\" -gt 0 ]; then\n");
-        sb.append("    echo \"⚠ Repos de terceros que siguen pausados en: /etc/apt/sources.list.d/")
-            .append(DISABLED_REPOS_SUBDIR).append("\"\n");
-        sb.append("    echo 'Revisa su codename cuando el proveedor publique soporte para ").append(to).append(".'\n");
+        sb.append("    echo \"").append(AppI18n.tr(
+            "⚠ Repos de terceros que siguen pausados en: /etc/apt/sources.list.d/",
+            "⚠ Third-party repos still paused in: /etc/apt/sources.list.d/"
+        )).append(DISABLED_REPOS_SUBDIR).append("\"\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.trf(
+            "Revisa su codename cuando el proveedor publique soporte para %s.",
+            "Check their codename once the vendor publishes support for %s.",
+            to
+        ))).append('\n');
         sb.append("fi\n");
         sb.append("if [ -n \"$RUNNING_DAEMONS\" ]; then\n");
-        sb.append("    echo \"ℹ Servicios activos en memoria (reinícialos cuando convenga para usar los binarios nuevos): $RUNNING_DAEMONS\"\n");
+        sb.append("    echo \"").append(AppI18n.tr(
+            "ℹ Servicios activos en memoria (reinícialos cuando convenga para usar los binarios nuevos): $RUNNING_DAEMONS",
+            "ℹ Active services in memory (restart them when convenient to use the new binaries): $RUNNING_DAEMONS"
+        )).append("\"\n");
         sb.append("fi\n");
-        sb.append("echo 'Nota: si tenías entornos Python venv del sistema, recréalos para la nueva versión de Python.'\n");
-        sb.append("echo 'Vuelve al Panel de Inicio (⌂ Inicio) para actualizar el estado en la tarjeta.'\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "Nota: si tenías entornos Python venv del sistema, recréalos para la nueva versión de Python.",
+            "Note: if you had system Python venv environments, recreate them for the new Python version."
+        ))).append('\n');
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "Vuelve al Panel de Inicio (⌂ Inicio) para actualizar el estado en la tarjeta.",
+            "Return to the Home panel (⌂ Home) to refresh the status card."
+        ))).append('\n');
         return sb.toString();
     }
 
@@ -639,18 +764,30 @@ public final class DebianUpgradeManager {
                 sb.append("    rm -f ").append(qBak).append(" 2>/dev/null || true\n");
             }
             sb.append("    if [ ! -e ").append(qBak).append(" ]; then\n");
-            sb.append("        echo '✓ Respaldo temporal eliminado automáticamente (espacio liberado).'\n");
+            sb.append("        echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+                "✓ Respaldo temporal eliminado automáticamente (espacio liberado).",
+                "✓ Temporary backup removed automatically (space freed)."
+            ))).append('\n');
             sb.append("    fi\n");
             sb.append("else\n");
             sb.append("    echo ''\n");
-            sb.append("    echo \"⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.\"\n");
-            sb.append("    echo \"ℹ Respaldo de seguridad conservado en: \"")
+            sb.append("    echo \"").append(AppI18n.tr(
+                "⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.",
+                "⚠ Upgrade exited with code $UPG_RC. Dropping into a recovery shell."
+            )).append("\"\n");
+            sb.append("    echo \"").append(AppI18n.tr(
+                "ℹ Respaldo de seguridad conservado en: ",
+                "ℹ Safety backup kept at: "
+            )).append("\"")
                 .append(qBak).append('\n');
             sb.append("fi\n");
         } else {
             sb.append("if [ \"$UPG_RC\" -ne 0 ]; then\n");
             sb.append("    echo ''\n");
-            sb.append("    echo \"⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.\"\n");
+            sb.append("    echo \"").append(AppI18n.tr(
+                "⚠ La actualización terminó con código $UPG_RC. Quedas en una terminal de recuperación.",
+                "⚠ Upgrade exited with code $UPG_RC. Dropping into a recovery shell."
+            )).append("\"\n");
             sb.append("fi\n");
         }
         sb.append("exec ").append(interactiveShellHostCmd).append('\n');

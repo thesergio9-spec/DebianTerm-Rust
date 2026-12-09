@@ -136,7 +136,9 @@ public final class ProotManager {
             if (!rev.isEmpty()) {
                 return "PRoot " + rev + (hasSeccomp ? " (seccomp)" : "");
             }
-            return hasSeccomp ? "PRoot integrado (seccomp)" : "PRoot integrado";
+            return hasSeccomp
+                ? AppI18n.tr("PRoot integrado (seccomp)", "Built-in PRoot (seccomp)")
+                : AppI18n.tr("PRoot integrado", "Built-in PRoot");
         } catch (Exception e) {
             return "PRoot";
         } finally {
@@ -225,7 +227,7 @@ public final class ProotManager {
         for (String rel : dirs) {
             File d = new File(rootfsDir, rel);
             if (!d.exists() && !d.mkdirs()) {
-                throw new IOException("No se pudo crear " + d);
+                throw new IOException(AppI18n.tr("No se pudo crear ", "Could not create ") + d);
             }
         }
         TarExtractor.setMode(new File(rootfsDir, "tmp"), 01777);
@@ -322,7 +324,7 @@ public final class ProotManager {
 
     public static String generateSetupStorageScript() {
         return "#!/bin/sh\n" +
-            "# Configura accesos directos ~/storage hacia /sdcard en DebianTerm (Sin Root PRoot)\n" +
+            "# Configure ~/storage symlinks to /sdcard in DebianTerm (Rootless PRoot)\n" +
             "if [ -d /sdcard ] && [ -r /sdcard ] && ls /sdcard >/dev/null 2>&1; then\n" +
             "    mkdir -p /root/storage\n" +
             "    ln -sfn /sdcard /root/storage/shared\n" +
@@ -335,12 +337,24 @@ public final class ProotManager {
             "    if [ -d /external_sd ] && [ -r /external_sd ]; then\n" +
             "        ln -sfn /external_sd /root/storage/external-1\n" +
             "    fi\n" +
-            "    echo \"✓ Almacenamiento configurado: /sdcard y ~/storage/{shared,downloads,dcim,documents,pictures,music,movies}\"\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "✓ Almacenamiento configurado: /sdcard y ~/storage/{shared,downloads,dcim,documents,pictures,music,movies}",
+                "✓ Storage configured: /sdcard and ~/storage/{shared,downloads,dcim,documents,pictures,music,movies}"
+            )) + "\n" +
             "    exit 0\n" +
             "fi\n" +
-            "echo \"✕ No hay acceso a /storage/emulated/0 en este entorno Sin Root.\" >&2\n" +
-            "echo \"  Abre el menú lateral (☰) o Panel de Inicio y pulsa 'Configurar almacenamiento (setup-storage)',\" >&2\n" +
-            "echo \"  concede el permiso en Android y vuelve a abrir esta sesión.\" >&2\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "✕ No hay acceso a /storage/emulated/0 en este entorno Sin Root.",
+                "✕ No access to /storage/emulated/0 in this Rootless environment."
+            )) + " >&2\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "  Abre el menú lateral (☰) o Panel de Inicio y pulsa 'Configurar almacenamiento (setup-storage)',",
+                "  Open the side drawer (☰) or Home panel and tap 'Configure storage (setup-storage)',"
+            )) + " >&2\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "  concede el permiso en Android y vuelve a abrir esta sesión.",
+                "  grant the permission in Android and reopen this session."
+            )) + " >&2\n" +
             "exit 1\n";
     }
 
@@ -350,7 +364,7 @@ public final class ProotManager {
         for (String rel : ensureDirs) {
             File d = new File(rootfsDir, rel);
             if (!d.exists() && !d.mkdirs()) {
-                throw new IOException("No se pudo crear directorio de almacenamiento: " + d);
+                throw new IOException(AppI18n.tr("No se pudo crear directorio de almacenamiento: ", "Could not create storage directory: ") + d);
             }
         }
 
@@ -491,7 +505,7 @@ public final class ProotManager {
     ) throws IOException {
         File parent = script.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("No se pudo crear directorio para el script PRoot: " + parent);
+            throw new IOException(AppI18n.tr("No se pudo crear directorio para el script PRoot: ", "Could not create directory for PRoot script: ") + parent);
         }
         String content = generateProotLauncherScript(
             context.getApplicationInfo().nativeLibraryDir,

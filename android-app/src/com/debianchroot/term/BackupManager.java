@@ -100,14 +100,14 @@ public final class BackupManager {
         ProgressListener listener
     ) {
         if (sourceDir == null || !sourceDir.isDirectory()) {
-            return new BackupResult(false, outputArchive, 0L, 0L, "El directorio origen no existe.");
+            return new BackupResult(false, outputArchive, 0L, 0L, AppI18n.tr("El directorio origen no existe.", "Source directory does not exist."));
         }
         if (outputArchive == null) {
-            return new BackupResult(false, null, 0L, 0L, "Ruta de archivo salida inválida.");
+            return new BackupResult(false, null, 0L, 0L, AppI18n.tr("Ruta de archivo salida inválida.", "Invalid output archive path."));
         }
         File parentDir = outputArchive.getParentFile();
         if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
-            return new BackupResult(false, outputArchive, 0L, 0L, "No se pudo crear carpeta: " + parentDir);
+            return new BackupResult(false, outputArchive, 0L, 0L, AppI18n.tr("No se pudo crear carpeta: ", "Could not create folder: ") + parentDir);
         }
 
         File tmpArchive = new File(outputArchive.getAbsolutePath() + ".tmp");
@@ -131,7 +131,7 @@ public final class BackupManager {
             File[] topChildren = sortedChildren(sourceDir);
             for (File child : topChildren) {
                 if (cancelled != null && cancelled.get()) {
-                    throw new IOException("Respaldo cancelado por el usuario.");
+                    throw new IOException(AppI18n.tr("Respaldo cancelado por el usuario.", "Backup cancelled by user."));
                 }
                 String name = child.getName();
                 if (".".equals(name) || "..".equals(name)) continue;
@@ -148,27 +148,27 @@ public final class BackupManager {
             //noinspection ResultOfMethodCallIgnored
             tmpArchive.delete();
             return new BackupResult(false, outputArchive, stats[0], 0L,
-                "Error creando respaldo: " + t.getMessage());
+                AppI18n.tr("Error creando respaldo: ", "Error creating backup: ") + t.getMessage());
         }
 
         if (outputArchive.exists() && !outputArchive.delete()) {
             //noinspection ResultOfMethodCallIgnored
             tmpArchive.delete();
             return new BackupResult(false, outputArchive, stats[0], 0L,
-                "No se pudo reemplazar el archivo destino: " + outputArchive.getAbsolutePath());
+                AppI18n.tr("No se pudo reemplazar el archivo destino: ", "Could not replace target file: ") + outputArchive.getAbsolutePath());
         }
         if (!tmpArchive.renameTo(outputArchive)) {
             //noinspection ResultOfMethodCallIgnored
             tmpArchive.delete();
             return new BackupResult(false, outputArchive, stats[0], 0L,
-                "No se pudo guardar el archivo final: " + outputArchive.getAbsolutePath());
+                AppI18n.tr("No se pudo guardar el archivo final: ", "Could not save final archive: ") + outputArchive.getAbsolutePath());
         }
 
         long finalBytes = outputArchive.length();
         if (listener != null) {
             listener.onProgress(stats[0], finalBytes, outputArchive.getName());
         }
-        return new BackupResult(true, outputArchive, stats[0], finalBytes, "Respaldo completado");
+        return new BackupResult(true, outputArchive, stats[0], finalBytes, AppI18n.tr("Respaldo completado", "Backup completed"));
     }
 
     private static void writeTree(
@@ -182,7 +182,7 @@ public final class BackupManager {
         ProgressListener listener
     ) throws IOException {
         if (cancelled != null && cancelled.get()) {
-            throw new IOException("Respaldo cancelado por el usuario.");
+            throw new IOException(AppI18n.tr("Respaldo cancelado por el usuario.", "Backup cancelled by user."));
         }
 
         if (TarExtractor.isSymlink(file)) {
@@ -219,12 +219,12 @@ public final class BackupManager {
                 long remaining = size;
                 while (remaining > 0) {
                     if (cancelled != null && cancelled.get()) {
-                        throw new IOException("Respaldo cancelado por el usuario.");
+                        throw new IOException(AppI18n.tr("Respaldo cancelado por el usuario.", "Backup cancelled by user."));
                     }
                     int toRead = (int) Math.min(copyBuf.length, remaining);
                     int n = fis.read(copyBuf, 0, toRead);
                     if (n == -1) {
-                        throw new IOException("EOF inesperado leyendo " + relPath);
+                        throw new IOException(AppI18n.tr("EOF inesperado leyendo ", "Unexpected EOF reading ") + relPath);
                     }
                     tarOut.write(copyBuf, 0, n);
                     remaining -= n;
@@ -468,12 +468,12 @@ public final class BackupManager {
         ProgressListener listener
     ) {
         if (archiveFile == null || !archiveFile.isFile()) {
-            return new RestoreResult(false, 0L, null, "El archivo de respaldo no existe.");
+            return new RestoreResult(false, 0L, null, AppI18n.tr("El archivo de respaldo no existe.", "Backup file does not exist."));
         }
         try (FileInputStream fis = new FileInputStream(archiveFile)) {
             return restoreTarGz(fis, targetDir, cancelled, listener);
         } catch (IOException e) {
-            return new RestoreResult(false, 0L, null, "Error abriendo archivo: " + e.getMessage());
+            return new RestoreResult(false, 0L, null, AppI18n.tr("Error abriendo archivo: ", "Error opening archive: ") + e.getMessage());
         }
     }
 
@@ -487,19 +487,19 @@ public final class BackupManager {
         ProgressListener listener
     ) {
         if (compressedIn == null || targetDir == null) {
-            return new RestoreResult(false, 0L, null, "Parámetros de restauración inválidos.");
+            return new RestoreResult(false, 0L, null, AppI18n.tr("Parámetros de restauración inválidos.", "Invalid restore parameters."));
         }
         final long[] countHolder = new long[1];
         try (GZIPInputStream gzIn = new GZIPInputStream(new BufferedInputStream(compressedIn, 65536))) {
             TarExtractor.extractTar(gzIn, targetDir, true, cancelled, (entries, bytesRead) -> {
                 countHolder[0] = entries;
                 if (listener != null) {
-                    listener.onProgress(entries, bytesRead, "Extrayendo entradas...");
+                    listener.onProgress(entries, bytesRead, AppI18n.tr("Extrayendo entradas...", "Extracting entries..."));
                 }
             });
         } catch (Throwable t) {
             return new RestoreResult(false, countHolder[0], null,
-                "Error restaurando respaldo: " + t.getMessage());
+                AppI18n.tr("Error restaurando respaldo: ", "Error restoring backup: ") + t.getMessage());
         }
 
         byte[] metaBytes = null;
@@ -512,7 +512,7 @@ public final class BackupManager {
             //noinspection ResultOfMethodCallIgnored
             metaFile.delete();
         }
-        return new RestoreResult(true, countHolder[0], metaBytes, "Restauración completada");
+        return new RestoreResult(true, countHolder[0], metaBytes, AppI18n.tr("Restauración completada", "Restore completed"));
     }
 
     private static byte[] readBoundedBytes(File f, int maxBytes) throws IOException {
@@ -534,7 +534,7 @@ public final class BackupManager {
      */
     public static BackupResult backupRootHome(String chrootPath, File outputArchive) {
         if (chrootPath == null || chrootPath.trim().isEmpty() || outputArchive == null) {
-            return new BackupResult(false, outputArchive, 0L, 0L, "Parámetros inválidos.");
+            return new BackupResult(false, outputArchive, 0L, 0L, AppI18n.tr("Parámetros inválidos.", "Invalid parameters."));
         }
         String cleanChroot = chrootPath.trim();
         while (cleanChroot.length() > 1 && cleanChroot.endsWith("/")) {
@@ -556,10 +556,10 @@ public final class BackupManager {
         ChrootManager.ExecResult res = ChrootManager.execSu(cmd, 600, false);
         if (!res.isOk()) {
             return new BackupResult(false, outputArchive, 0L, 0L,
-                "Fallo respaldando " + rootHome + ": " + res.stderr);
+                AppI18n.trf("Fallo respaldando %s: %s", "Failed backing up %s: %s", rootHome, res.stderr));
         }
         long bytes = outputArchive.isFile() ? outputArchive.length() : 0L;
-        return new BackupResult(true, outputArchive, 1L, bytes, "Respaldo Root /root completado");
+        return new BackupResult(true, outputArchive, 1L, bytes, AppI18n.tr("Respaldo Root /root completado", "Root /root backup completed"));
     }
 
     public static File getDefaultBackupDir(Context context) {

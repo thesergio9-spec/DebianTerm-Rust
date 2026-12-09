@@ -79,7 +79,7 @@ public final class DesktopManager {
         status.builtInX11Available = isBuiltInX11Available(context);
         if (status.builtInX11Available && context != null && context.getApplicationInfo() != null) {
             status.termuxX11Installed = true;
-            status.termuxX11Version = "integrado";
+            status.termuxX11Version = AppI18n.tr("integrado", "built-in");
             status.termuxX11ApkPath = context.getApplicationInfo().sourceDir != null
                 ? context.getApplicationInfo().sourceDir : "";
             status.termuxX11LibDir = context.getApplicationInfo().nativeLibraryDir != null
@@ -90,7 +90,7 @@ public final class DesktopManager {
                 PackageInfo pi = pm.getPackageInfo(TERMUX_X11_PACKAGE, 0);
                 if (pi != null && pi.applicationInfo != null) {
                     status.termuxX11Installed = true;
-                    status.termuxX11Version = pi.versionName != null ? pi.versionName : "instalado";
+                    status.termuxX11Version = pi.versionName != null ? pi.versionName : AppI18n.tr("instalado", "installed");
                     status.termuxX11ApkPath = pi.applicationInfo.sourceDir != null ? pi.applicationInfo.sourceDir : "";
                     status.termuxX11LibDir = pi.applicationInfo.nativeLibraryDir != null ? pi.applicationInfo.nativeLibraryDir : "";
                 }
@@ -230,15 +230,19 @@ public final class DesktopManager {
         String startBin = isLxde ? "startlxde" : "startxfce4";
 
         return "set -e\n" +
-            "echo '=== Preparando entorno Debian 12 ==='\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr("=== Preparando entorno Debian 12 ===", "=== Preparing Debian 12 environment ===")) + "\n" +
             "if [ ! -s /etc/resolv.conf ]; then\n" +
             "    printf 'nameserver 1.1.1.1\\nnameserver 8.8.8.8\\n' > /etc/resolv.conf 2>/dev/null || true\n" +
             "fi\n" +
             "export DEBIAN_FRONTEND=noninteractive\n" +
             "dpkg --configure -a 2>/dev/null || true\n" +
-            "echo '=== Actualizando repositorios Debian 12 ==='\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr("=== Actualizando repositorios Debian 12 ===", "=== Updating Debian 12 repositories ===")) + "\n" +
             "apt-get update\n" +
-            "echo '=== Instalando entorno gráfico (" + (isLxde ? "LXDE" : "XFCE4") + ") + TigerVNC ==='\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.trf(
+                "=== Instalando entorno gráfico (%s) + TigerVNC ===",
+                "=== Installing graphical desktop (%s) + TigerVNC ===",
+                (isLxde ? "LXDE" : "XFCE4")
+            )) + "\n" +
             "apt-get install -y --no-install-recommends"
             + " -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" "
             + desktopPkgs
@@ -252,8 +256,14 @@ public final class DesktopManager {
             "chmod 1777 /tmp /tmp/.X11-unix\n" +
             "printf '%s\\n' '#!/bin/sh' 'unset SESSION_MANAGER' 'unset DBUS_SESSION_BUS_ADDRESS' 'exec dbus-launch --exit-with-session " + startBin + "' > /root/.vnc/xstartup\n" +
             "chmod 755 /root/.vnc/xstartup\n" +
-            "echo '=== ¡Escritorio Debian 12 instalado correctamente! ==='\n" +
-            "echo 'Ya puedes volver al Panel de Inicio (⌂ Inicio) para abrir el Modo Gráfico.'\n";
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "=== ¡Escritorio Debian 12 instalado correctamente! ===",
+                "=== Debian 12 desktop installed successfully! ==="
+            )) + "\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Ya puedes volver al Panel de Inicio (⌂ Inicio) para abrir el Modo Gráfico.",
+                "You can now return to the Home panel (⌂ Home) to launch Graphical Mode."
+            )) + "\n";
     }
 
     /**
@@ -349,11 +359,18 @@ public final class DesktopManager {
 
         return "VNC_BIN=$(command -v Xtigervnc || command -v Xvnc || true)\n" +
             "if [ -z \"$VNC_BIN\" ]; then\n" +
-            "    echo 'Error: Xtigervnc no encontrado. Instala el entorno gráfico primero.'\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.tr(
+                "Error: Xtigervnc no encontrado. Instala el entorno gráfico primero.",
+                "Error: Xtigervnc not found. Install the graphical desktop first."
+            )) + "\n" +
             "    exit 1\n" +
             "fi\n" +
             "if ! command -v " + startBin + " >/dev/null 2>&1; then\n" +
-            "    echo 'Error: " + startBin + " no encontrado. Instala " + (DESKTOP_LXDE.equals(desktopId) ? "LXDE" : "XFCE4") + " primero.'\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.trf(
+                "Error: %s no encontrado. Instala %s primero.",
+                "Error: %s not found. Install %s first.",
+                startBin, (DESKTOP_LXDE.equals(desktopId) ? "LXDE" : "XFCE4")
+            )) + "\n" +
             "    exit 1\n" +
             "fi\n" +
             "if command -v dbus-uuidgen >/dev/null 2>&1; then\n" +
@@ -372,7 +389,11 @@ public final class DesktopManager {
             "    rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true\n" +
             "}\n" +
             "trap cleanup_vnc EXIT HUP INT TERM\n" +
-            "echo '=== Iniciando Xtigervnc " + VNC_DISPLAY + " (" + w + "x" + h + ") ==='\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.trf(
+                "=== Iniciando Xtigervnc %s (%dx%d) ===",
+                "=== Starting Xtigervnc %s (%dx%d) ===",
+                VNC_DISPLAY, w, h
+            )) + "\n" +
             "\"$VNC_BIN\" " + VNC_DISPLAY + " -localhost -rfbport " + VNC_PORT
             + " -geometry " + w + "x" + h + " -depth 24 -SecurityTypes None -AlwaysShared >/tmp/debianterm-vnc.log 2>&1 &\n" +
             "VNC_PID=$!\n" +
@@ -386,12 +407,20 @@ public final class DesktopManager {
             "    sleep 0.1\n" +
             "done\n" +
             "if [ ! -S /tmp/.X11-unix/X1 ]; then\n" +
-            "    echo 'Error: Xtigervnc no pudo abrir el display " + VNC_DISPLAY + ". Registro (/tmp/debianterm-vnc.log):'\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.trf(
+                "Error: Xtigervnc no pudo abrir el display %s. Registro (/tmp/debianterm-vnc.log):",
+                "Error: Xtigervnc could not open display %s. Log (/tmp/debianterm-vnc.log):",
+                VNC_DISPLAY
+            )) + "\n" +
             "    cat /tmp/debianterm-vnc.log 2>/dev/null || true\n" +
             "    cleanup_vnc\n" +
             "    exit 1\n" +
             "fi\n" +
-            "echo '=== Xtigervnc listo en 127.0.0.1:" + VNC_PORT + " -> iniciando " + startBin + " ==='\n" +
+            "echo " + ChrootManager.shellQuote(AppI18n.trf(
+                "=== Xtigervnc listo en 127.0.0.1:%d -> iniciando %s ===",
+                "=== Xtigervnc ready on 127.0.0.1:%d -> starting %s ===",
+                VNC_PORT, startBin
+            )) + "\n" +
             "export DISPLAY=" + VNC_DISPLAY + "\n" +
             "export XDG_RUNTIME_DIR=/tmp/runtime-root\n" +
             "unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS\n" +
@@ -403,7 +432,11 @@ public final class DesktopManager {
     public static String generateTermuxX11StartCommand(String desktopId) {
         String startBin = DESKTOP_LXDE.equals(desktopId) ? "startlxde" : "startxfce4";
         return "if ! command -v " + startBin + " >/dev/null 2>&1; then\n" +
-            "    echo 'Error: " + startBin + " no encontrado. Instala el entorno gráfico primero.'\n" +
+            "    echo " + ChrootManager.shellQuote(AppI18n.trf(
+                "Error: %s no encontrado. Instala el entorno gráfico primero.",
+                "Error: %s not found. Install the graphical desktop first.",
+                startBin
+            )) + "\n" +
             "    exit 1\n" +
             "fi\n" +
             "if command -v dbus-uuidgen >/dev/null 2>&1; then\n" +
@@ -458,7 +491,10 @@ public final class DesktopManager {
         sb.append("export XSTARTUP_LD_PRELOAD=none\n");
         sb.append("export CLASSPATH=").append(qApk).append('\n');
         sb.append("unset LD_LIBRARY_PATH LD_PRELOAD\n");
-        sb.append("echo '=== Iniciando servidor X11 Nativo (:0) ==='\n");
+        sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "=== Iniciando servidor X11 Nativo (:0) ===",
+            "=== Starting Native X11 server (:0) ==="
+        ))).append('\n');
         sb.append("/system/bin/app_process -Xnoimage-dex2oat ");
         if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
             sb.append("-Djava.library.path=").append(qLib).append(' ');
@@ -476,7 +512,10 @@ public final class DesktopManager {
         sb.append("    sleep 0.1\n");
         sb.append("done\n");
         sb.append("if [ ! -S \"$TMP_HOST/.X11-unix/X0\" ]; then\n");
-        sb.append("    echo 'Error: X11 Nativo no pudo abrir el socket :0. Registro:'\n");
+        sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr(
+            "Error: X11 Nativo no pudo abrir el socket :0. Registro:",
+            "Error: Native X11 could not open socket :0. Log:"
+        ))).append('\n');
         sb.append("    tail -n 30 \"$TMP_HOST/debianterm-x11.log\" 2>/dev/null || true\n");
         sb.append("fi\n");
         return sb.toString();
@@ -495,7 +534,9 @@ public final class DesktopManager {
                 if (flags != 0) fallback.addFlags(flags);
                 context.startActivity(fallback);
             } catch (Exception e2) {
-                Toast.makeText(context, "Abre en tu navegador: " + TERMUX_X11_RELEASES_URL, Toast.LENGTH_LONG).show();
+                Toast.makeText(context,
+                    AppI18n.tr("Abre en tu navegador: ", "Open in your browser: ") + TERMUX_X11_RELEASES_URL,
+                    Toast.LENGTH_LONG).show();
             }
         }
     }

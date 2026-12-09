@@ -103,7 +103,7 @@ public final class TarExtractor {
         ProgressCallback cb
     ) throws IOException {
         if (!destRoot.exists() && !destRoot.mkdirs()) {
-            throw new IOException("No se pudo crear el directorio destino: " + destRoot);
+            throw new IOException(AppI18n.tr("No se pudo crear el directorio destino: ", "Could not create target directory: ") + destRoot);
         }
         String rootCanonical = destRoot.getCanonicalPath();
         String rootPrefix = rootCanonical.endsWith(File.separator) ? rootCanonical : rootCanonical + File.separator;
@@ -123,7 +123,7 @@ public final class TarExtractor {
 
         while (true) {
             if (cancelled != null && cancelled.get()) {
-                throw new IOException("Extracción cancelada por el usuario.");
+                throw new IOException(AppI18n.tr("Extracción cancelada por el usuario.", "Extraction cancelled by user."));
             }
             if (!readFullyOrEof(countIn, header, BLOCK_SIZE)) {
                 break;
@@ -141,7 +141,7 @@ public final class TarExtractor {
             char typeFlag = (typeByte == 0) ? '0' : (char) (typeByte & 0xff);
             long size = parseNumericField(header, 124, 12);
             if (size < 0) {
-                throw new IOException("Tamaño negativo inválido en cabecera tar.");
+                throw new IOException(AppI18n.tr("Tamaño negativo inválido en cabecera tar.", "Invalid negative size in tar header."));
             }
 
             if (typeFlag == 'L') {
@@ -241,7 +241,7 @@ public final class TarExtractor {
                         destFile.delete();
                     }
                     if (!destFile.exists() && !destFile.mkdirs()) {
-                        throw new IOException("No se pudo crear directorio: " + destFile);
+                        throw new IOException(AppI18n.tr("No se pudo crear directorio: ", "Could not create directory: ") + destFile);
                     }
                     setMode(destFile, (mode & 0777) | 0700);
                     skipExactly(countIn, size + paddingFor(size));
@@ -256,12 +256,12 @@ public final class TarExtractor {
                     long remaining = size;
                     while (remaining > 0) {
                         if (cancelled != null && cancelled.get()) {
-                            throw new IOException("Extracción cancelada por el usuario.");
+                            throw new IOException(AppI18n.tr("Extracción cancelada por el usuario.", "Extraction cancelled by user."));
                         }
                         int toRead = (int) Math.min(copyBuf.length, remaining);
                         int n = countIn.read(copyBuf, 0, toRead);
                         if (n == -1) {
-                            throw new IOException("EOF inesperado dentro de entrada tar: " + relPath);
+                            throw new IOException(AppI18n.tr("EOF inesperado dentro de entrada tar: ", "Unexpected EOF inside tar entry: ") + relPath);
                         }
                         fos.write(copyBuf, 0, n);
                         remaining -= n;
@@ -301,7 +301,7 @@ public final class TarExtractor {
         // Resolve hardlinks after stream completes by copying target files safely
         for (PendingHardlink hl : pendingHardlinks) {
             if (cancelled != null && cancelled.get()) {
-                throw new IOException("Extracción cancelada por el usuario.");
+                throw new IOException(AppI18n.tr("Extracción cancelada por el usuario.", "Extraction cancelled by user."));
             }
             if (skipDevEntries && hl.targetRelPath.startsWith("dev/")) {
                 continue;
@@ -403,7 +403,11 @@ public final class TarExtractor {
         try {
             Os.symlink(linkTarget, destFile.getAbsolutePath());
         } catch (ErrnoException e) {
-            throw new IOException("Error creando symlink " + destFile + " -> " + linkTarget + ": " + e.getMessage(), e);
+            throw new IOException(AppI18n.trf(
+                "Error creando symlink %s -> %s: %s",
+                "Error creating symlink %s -> %s: %s",
+                destFile, linkTarget, e.getMessage()
+            ), e);
         } catch (RuntimeException | LinkageError e) {
             Files.createSymbolicLink(destFile.toPath(), new File(linkTarget).toPath());
         }
@@ -489,7 +493,7 @@ public final class TarExtractor {
         if (parent.exists()) {
             String canon = parent.getCanonicalPath();
             if (!canon.equals(rootCanonical) && !canon.startsWith(rootPrefix)) {
-                throw new IOException("Ruta escapa fuera del rootfs: " + destFile);
+                throw new IOException(AppI18n.tr("Ruta escapa fuera del rootfs: ", "Path escapes outside rootfs: ") + destFile);
             }
             return;
         }
@@ -503,15 +507,15 @@ public final class TarExtractor {
             if (isSymlink(cur)) {
                 String symCanon = cur.getCanonicalPath();
                 if (!symCanon.equals(rootCanonical) && !symCanon.startsWith(rootPrefix)) {
-                    throw new IOException("Symlink padre apunta fuera de rootfs: " + cur);
+                    throw new IOException(AppI18n.tr("Symlink padre apunta fuera de rootfs: ", "Parent symlink points outside rootfs: ") + cur);
                 }
             } else if (!cur.exists()) {
                 if (!cur.mkdir()) {
-                    throw new IOException("No se pudo crear directorio padre: " + cur);
+                    throw new IOException(AppI18n.tr("No se pudo crear directorio padre: ", "Could not create parent directory: ") + cur);
                 }
                 setMode(cur, 0755);
             } else if (!cur.isDirectory()) {
-                throw new IOException("Conflicto: componente padre no es directorio: " + cur);
+                throw new IOException(AppI18n.tr("Conflicto: componente padre no es directorio: ", "Conflict: parent component is not a directory: ") + cur);
             }
         }
     }
@@ -580,7 +584,7 @@ public final class TarExtractor {
         byte[] buf = new byte[sz];
         int read = readUpTo(in, buf, sz);
         if (read < sz) {
-            throw new IOException("EOF inesperado leyendo metadatos tar");
+            throw new IOException(AppI18n.tr("EOF inesperado leyendo metadatos tar", "Unexpected EOF reading tar metadata"));
         }
         return trimTrailingNull(new String(buf, StandardCharsets.UTF_8));
     }

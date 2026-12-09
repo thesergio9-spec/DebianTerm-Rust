@@ -14,8 +14,9 @@ import java.util.Properties;
  */
 public final class TerminalSettings {
 
-    private static final String PREFS_NAME = "debianterm_prefs";
+    static final String PREFS_NAME = "debianterm_prefs";
 
+    static final String KEY_APP_LANGUAGE = "app_language";
     private static final String KEY_SOFT_KEYBOARD_PAN_MAIN_SCREEN = "soft_keyboard_pan_main_screen";
     private static final String KEY_FONT_SIZE_PX = "font_size_px";
     private static final String KEY_COLOR_SCHEME = "color_scheme";
@@ -131,6 +132,16 @@ public final class TerminalSettings {
 
     public TerminalSettings(Context context) {
         mPrefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public String getAppLanguage() {
+        return AppI18n.normalizeLanguage(mPrefs.getString(KEY_APP_LANGUAGE, AppI18n.LANG_SYSTEM));
+    }
+
+    public void setAppLanguage(String lang) {
+        String norm = AppI18n.normalizeLanguage(lang);
+        mPrefs.edit().putString(KEY_APP_LANGUAGE, norm).apply();
+        AppI18n.setLanguage(norm);
     }
 
     public boolean isSoftKeyboardPanMainScreen() {
@@ -510,6 +521,7 @@ public final class TerminalSettings {
 
     public byte[] exportMetadataBytes() {
         Properties p = new Properties();
+        p.setProperty(KEY_APP_LANGUAGE, getAppLanguage());
         p.setProperty(KEY_COLOR_SCHEME, getColorSchemeId());
         p.setProperty(KEY_FONT_SIZE_PX, Integer.toString(getFontSizePx()));
         p.setProperty(KEY_FONT_ID, getFontId());
@@ -541,6 +553,7 @@ public final class TerminalSettings {
     public boolean importMetadataBytes(byte[] bytes) {
         Properties p = deserializePropertiesMap(bytes);
         if (p.isEmpty()) return false;
+        if (p.containsKey(KEY_APP_LANGUAGE)) setAppLanguage(p.getProperty(KEY_APP_LANGUAGE));
         if (p.containsKey(KEY_COLOR_SCHEME)) setColorSchemeId(p.getProperty(KEY_COLOR_SCHEME));
         if (p.containsKey(KEY_FONT_SIZE_PX)) {
             try {
@@ -651,7 +664,7 @@ public final class TerminalSettings {
     }
 
     public static String getGuiResolutionDisplayLabel(String resOpt) {
-        return GUI_RESOLUTION_FIT.equals(resOpt) ? "Ajustar" : resOpt;
+        return GUI_RESOLUTION_FIT.equals(resOpt) ? AppI18n.tr("Ajustar", "Fit") : resOpt;
     }
 
     public String getGuiOrientation() {
@@ -678,13 +691,46 @@ public final class TerminalSettings {
         return trimmed;
     }
 
-    public static String getSchemeDisplayName(String schemeId) {
-        for (int i = 0; i < ALL_SCHEME_IDS.length; i++) {
-            if (ALL_SCHEME_IDS[i].equals(schemeId)) {
-                return ALL_SCHEME_NAMES[i];
-            }
+    public static String getFontDisplayName(String fontId) {
+        if (FONT_SYSTEM_MONO.equals(fontId)) {
+            return AppI18n.tr("Monospace del sistema (Android)", "System Monospace (Android)");
         }
-        return ALL_SCHEME_NAMES[0];
+        if (FONT_CUSTOM.equals(fontId)) {
+            return AppI18n.tr("Fuente personalizada (.ttf / .otf)", "Custom font (.ttf / .otf)");
+        }
+        return AppI18n.tr("MesloLGS Nerd Font (Integrada • iconos)", "MesloLGS Nerd Font (Built-in • icons)");
+    }
+
+    public static String[] getAllFontDisplayNames() {
+        String[] out = new String[ALL_FONT_IDS.length];
+        for (int i = 0; i < ALL_FONT_IDS.length; i++) {
+            out[i] = getFontDisplayName(ALL_FONT_IDS[i]);
+        }
+        return out;
+    }
+
+    public static String[] getAllSchemeDisplayNames() {
+        String[] out = new String[ALL_SCHEME_IDS.length];
+        for (int i = 0; i < ALL_SCHEME_IDS.length; i++) {
+            out[i] = getSchemeDisplayName(ALL_SCHEME_IDS[i]);
+        }
+        return out;
+    }
+
+    public static String getSchemeDisplayName(String schemeId) {
+        if (SCHEME_AMOLED.equals(schemeId)) {
+            return AppI18n.tr("AMOLED Negro Puro", "AMOLED Pure Black");
+        }
+        if (SCHEME_CATPPUCCIN.equals(schemeId)) {
+            return "Catppuccin Mocha";
+        }
+        if (SCHEME_GRUVBOX.equals(schemeId)) {
+            return "Gruvbox Dark";
+        }
+        if (SCHEME_SOLARIZED_LIGHT.equals(schemeId)) {
+            return "Solarized Light";
+        }
+        return AppI18n.tr("Debian Dark (Por defecto)", "Debian Dark (Default)");
     }
 
     public static int getBackgroundColorInt(String schemeId) {

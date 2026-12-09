@@ -286,8 +286,8 @@ public final class TerminalEmulator {
     static final long SYNC_OUTPUT_IDLE_HOLD_NS = 250_000_000L;  // 250ms idle stall safety timeout
 
     /** Short redraw settle window after destructive full-screen clears (CSI 2 J / 3 J / top-half 0 J). */
-    static final long ERASE_SETTLE_IDLE_NS = 16_000_000L;
-    static final long ERASE_SETTLE_MAX_NS = 64_000_000L;
+    static final long ERASE_SETTLE_IDLE_NS = 18_000_000L;
+    static final long ERASE_SETTLE_MAX_NS = 150_000_000L;
     private boolean mEraseSettleActive = false;
     private long mEraseSettleStartNs = 0L;
     private long mEraseSettleLastDataNs = 0L;
@@ -2069,7 +2069,7 @@ public final class TerminalEmulator {
                 // ED ignores the scrolling margins.
                 switch (getArg0(0)) {
                     case 0: // Erase from the active position to the end of the screen, inclusive (default).
-                        if (mCursorRow <= mRows / 2) {
+                        if (mCursorRow + 1 < mRows) {
                             markDestructiveErase();
                         }
                         blockClear(mCursorCol, mCursorRow, mColumns - mCursorCol);
@@ -3087,6 +3087,14 @@ public final class TerminalEmulator {
         boolean underMax = (mSyncOutputStartNs == 0L || (now - mSyncOutputStartNs) < SYNC_OUTPUT_MAX_HOLD_NS);
         boolean underIdle = (mSyncOutputLastDataNs == 0L || (now - mSyncOutputLastDataNs) < SYNC_OUTPUT_IDLE_HOLD_NS);
         return underMax && underIdle;
+    }
+
+    /** Returns true while DECSET 2026 or destructive erase settle is holding intermediate frames. */
+    public boolean isScreenUpdateDeferred() {
+        if (mRustHandle > 0L) {
+            return mRustState[6] != 0 || (mRustState[12] & (1 << 9)) != 0;
+        }
+        return isSynchronizedOutputActive() || mEraseSettleActive;
     }
 
     /**

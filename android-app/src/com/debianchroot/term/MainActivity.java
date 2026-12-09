@@ -1,5 +1,8 @@
 package com.debianchroot.term;
 
+import static com.debianchroot.term.AppI18n.tr;
+import static com.debianchroot.term.AppI18n.trf;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -422,6 +425,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     };
 
     @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(AppI18n.wrapContext(newBase));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(R.style.AppTheme);
         super.onCreate(savedInstanceState);
@@ -550,7 +558,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             if (ProotManager.hasSharedStorageAccess(this)) {
                 runSetupStorageFlow();
             } else {
-                Toast.makeText(this, "Permiso de almacenamiento denegado.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, tr("Permiso de almacenamiento denegado.", "Storage permission denied."), Toast.LENGTH_LONG).show();
                 runRequirementsCheckAsync(false);
             }
         }
@@ -725,7 +733,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         overlay.addView(barFrame, barLp);
 
         mSplashStatusTv = new TextView(this);
-        mSplashStatusTv.setText("Iniciando espacios Debian...");
+        mSplashStatusTv.setText(tr("Iniciando espacios Debian...", "Starting Debian spaces..."));
         mSplashStatusTv.setTextColor(Color.parseColor("#6E7681"));
         mSplashStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         mSplashStatusTv.setTypeface(Typeface.MONOSPACE);
@@ -902,14 +910,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         actionsRow.setOrientation(LinearLayout.HORIZONTAL);
         actionsRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        actionsRow.addView(makeDesktopBarButton("⌂ Inicio", "#21262D", v -> showDashboardView()));
+        actionsRow.addView(makeDesktopBarButton(tr("⌂ Inicio", "⌂ Home"), "#21262D", v -> showDashboardView()));
         actionsRow.addView(makeDesktopBarButton(">_ Term", "#21262D", v -> showTerminalView()));
         mDesktopTouchToggleBtn = makeDesktopBarButton("🖱 Touch", "#1F6FEB", v -> toggleDesktopPointerMode());
         actionsRow.addView(mDesktopTouchToggleBtn);
         mDesktopOrientBtn = makeDesktopBarButton("⟳ Auto", "#21262D", v -> cycleDesktopOrientation());
         actionsRow.addView(mDesktopOrientBtn);
         updateDesktopOrientButton();
-        actionsRow.addView(makeDesktopBarButton("Clic Der.", "#21262D", v -> {
+        actionsRow.addView(makeDesktopBarButton(tr("Clic Der.", "Right Click"), "#21262D", v -> {
             if (mActiveDesktopIsX11 && mLorieView != null) {
                 mLorieView.sendRightClickAtCursor();
             } else if (mVncCanvas != null) {
@@ -923,7 +931,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         bar.addView(actionsScroll, new LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        bar.addView(makeDesktopBarButton("✕ Detener", "#B62324", v -> stopActiveDesktop()));
+        bar.addView(makeDesktopBarButton(tr("✕ Detener", "✕ Stop"), "#B62324", v -> stopActiveDesktop()));
         root.addView(bar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
 
@@ -962,7 +970,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             public void onClientConnectedStateChanged() {
                 if (mActiveDesktopIsX11 && mLorieView != null && !mLorieView.connected() && isDesktopVisible()) {
                     mDesktopOverlay.setVisibility(View.VISIBLE);
-                    mDesktopOverlayText.setText("Sesión X11 finalizada");
+                    mDesktopOverlayText.setText(tr("Sesión X11 finalizada", "X11 session ended"));
                 }
             }
 
@@ -985,14 +993,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mDesktopOverlay.addView(pb);
 
         mDesktopOverlayText = new TextView(this);
-        mDesktopOverlayText.setText("Conectando al escritorio Debian 12...");
+        mDesktopOverlayText.setText(tr("Conectando al escritorio Debian 12...", "Connecting to Debian 12 desktop..."));
         mDesktopOverlayText.setTextColor(Color.parseColor("#E6EDF3"));
         mDesktopOverlayText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         mDesktopOverlayText.setGravity(Gravity.CENTER);
         mDesktopOverlayText.setPadding(0, dp(12), 0, dp(12));
         mDesktopOverlay.addView(mDesktopOverlayText);
 
-        Button viewLogBtn = makeActionButton("Ver consola del servidor", "#30363D", v -> showTerminalView());
+        Button viewLogBtn = makeActionButton(tr("Ver consola del servidor", "View server console"), "#30363D", v -> showTerminalView());
         mDesktopOverlay.addView(viewLogBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -1023,7 +1031,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void updateTouchToggleButton(boolean touchpad) {
         if (mDesktopTouchToggleBtn == null) return;
-        mDesktopTouchToggleBtn.setText(touchpad ? "🖱 Touch" : "👆 Táctil");
+        mDesktopTouchToggleBtn.setText(touchpad ? "🖱 Touch" : tr("👆 Táctil", "👆 Direct"));
         mDesktopTouchToggleBtn.setBackground(makePillBg(touchpad ? "#1F6FEB" : "#238636"));
     }
 
@@ -1041,8 +1049,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         updateTouchToggleButton(nextTouchpad);
         Toast.makeText(this,
-            nextTouchpad ? "Modo Touchpad (arrastra cursor, 2 dedos clic der./scroll)"
-                         : "Modo Táctil directo (toca y arrastra directo en pantalla)",
+            nextTouchpad ? tr("Modo Touchpad (arrastra cursor, 2 dedos clic der./scroll)", "Touchpad mode (drag cursor, 2-finger right click/scroll)")
+                         : tr("Modo Táctil directo (toca y arrastra directo en pantalla)", "Direct touch mode (tap and drag directly on screen)"),
             Toast.LENGTH_SHORT).show();
     }
 
@@ -1050,10 +1058,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (mDesktopOrientBtn == null) return;
         String orient = mSettings.getGuiOrientation();
         if (TerminalSettings.GUI_ORIENTATION_PORTRAIT.equals(orient)) {
-            mDesktopOrientBtn.setText("↕ Vert");
+            mDesktopOrientBtn.setText(tr("↕ Vert", "↕ Port"));
             mDesktopOrientBtn.setBackground(makePillBg("#1F6FEB"));
         } else if (TerminalSettings.GUI_ORIENTATION_LANDSCAPE.equals(orient)) {
-            mDesktopOrientBtn.setText("↔ Horiz");
+            mDesktopOrientBtn.setText(tr("↔ Horiz", "↔ Land"));
             mDesktopOrientBtn.setBackground(makePillBg("#8957E5"));
         } else {
             mDesktopOrientBtn.setText("⟳ Auto");
@@ -1090,11 +1098,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         String label;
         if (TerminalSettings.GUI_ORIENTATION_PORTRAIT.equals(next)) {
-            label = "Orientación fijada en Vertical";
+            label = tr("Orientación fijada en Vertical", "Orientation locked to Portrait");
         } else if (TerminalSettings.GUI_ORIENTATION_LANDSCAPE.equals(next)) {
-            label = "Orientación fijada en Horizontal";
+            label = tr("Orientación fijada en Horizontal", "Orientation locked to Landscape");
         } else {
-            label = "Orientación Automática (sensor)";
+            label = tr("Orientación Automática (sensor)", "Auto orientation (sensor)");
         }
 
         Toast.makeText(this, label, Toast.LENGTH_SHORT).show();
@@ -1139,7 +1147,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         titleCol.addView(titleTv);
 
         mDashSubtitleTv = new TextView(this);
-        mDashSubtitleTv.setText("Rust Hybrid • Analizando sistema...");
+        mDashSubtitleTv.setText(tr("Rust Hybrid • Analizando sistema...", "Rust Hybrid • Checking system..."));
         mDashSubtitleTv.setTextColor(Color.parseColor("#8B949E"));
         mDashSubtitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mDashSubtitleTv.setSingleLine(true);
@@ -1188,7 +1196,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mDashResumeGuiBtn.setTypeface(Typeface.DEFAULT_BOLD);
         mDashResumeGuiBtn.setBackground(makeRoundedBg("#238636", "#3FB950", 8));
         mDashResumeGuiBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
-        mDashResumeGuiBtn.setText("🖥 Volver al Escritorio activo");
+        mDashResumeGuiBtn.setText(tr("🖥 Volver al Escritorio activo", "🖥 Return to active Desktop"));
         mDashResumeGuiBtn.setVisibility(View.GONE);
         mDashResumeGuiBtn.setOnClickListener(v -> showDesktopView());
         LinearLayout.LayoutParams guiResLp = new LinearLayout.LayoutParams(
@@ -1232,7 +1240,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         });
 
         mModeGuiPill = new Button(this);
-        mModeGuiPill.setText("🖥 Escritorio");
+        mModeGuiPill.setText(tr("🖥 Escritorio", "🖥 Desktop"));
         mModeGuiPill.setAllCaps(false);
         mModeGuiPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         mModeGuiPill.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1267,14 +1275,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         spacesHeader.setPadding(dp(2), dp(4), dp(2), dp(8));
 
         TextView spacesTitle = new TextView(this);
-        spacesTitle.setText("ESPACIOS DEBIAN");
+        spacesTitle.setText(tr("ESPACIOS DEBIAN", "DEBIAN SPACES"));
         spacesTitle.setTextColor(Color.parseColor("#8B949E"));
         spacesTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         spacesTitle.setTypeface(Typeface.DEFAULT_BOLD);
         spacesHeader.addView(spacesTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button newSpaceBtn = new Button(this);
-        newSpaceBtn.setText("+ Nuevo espacio");
+        newSpaceBtn.setText(tr("+ Nuevo espacio", "+ New space"));
         newSpaceBtn.setAllCaps(false);
         newSpaceBtn.setTextColor(Color.WHITE);
         newSpaceBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
@@ -1290,7 +1298,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mDashSpacesContainer = new LinearLayout(this);
         mDashSpacesContainer.setOrientation(LinearLayout.VERTICAL);
         TextView loadingSpaces = new TextView(this);
-        loadingSpaces.setText("Cargando espacios Debian...");
+        loadingSpaces.setText(tr("Cargando espacios Debian...", "Loading Debian spaces..."));
         loadingSpaces.setTextColor(Color.parseColor("#8B949E"));
         loadingSpaces.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         loadingSpaces.setPadding(dp(8), dp(14), dp(8), dp(14));
@@ -1307,7 +1315,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         footLp.setMargins(0, dp(4), 0, 0);
 
         mDashAutoEnterSwitch = new Switch(this);
-        mDashAutoEnterSwitch.setText("Entrar automáticamente al iniciar");
+        mDashAutoEnterSwitch.setText(tr("Entrar automáticamente al iniciar", "Auto-enter terminal on startup"));
         mDashAutoEnterSwitch.setTextColor(Color.parseColor("#C9D1D9"));
         mDashAutoEnterSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         mDashAutoEnterSwitch.setChecked(mSettings.isAutoEnterTerminal());
@@ -1317,7 +1325,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         container.addView(footerRow, footLp);
 
         TextView devFooter = new TextView(this);
-        devFooter.setText("DebianTerm • Rust Hybrid • TeykerCol • ℹ Acerca");
+        devFooter.setText(tr("DebianTerm • Rust Hybrid • TeykerCol • ℹ Acerca", "DebianTerm • Rust Hybrid • TeykerCol • ℹ About"));
         devFooter.setTextColor(Color.parseColor("#6E7681"));
         devFooter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         devFooter.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1348,7 +1356,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         LinearLayout card = makeCardLayout();
 
         TextView header = new TextView(this);
-        header.setText("OPCIONES DE ESCRITORIO GRÁFICO");
+        header.setText(tr("OPCIONES DE ESCRITORIO GRÁFICO", "GRAPHICAL DESKTOP OPTIONS"));
         header.setTextColor(Color.parseColor("#8B949E"));
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         header.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1356,7 +1364,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // Hybrid backend selector
         TextView backLbl = new TextView(this);
-        backLbl.setText("Motor gráfico:");
+        backLbl.setText(tr("Motor gráfico:", "Graphics backend:"));
         backLbl.setTextColor(Color.parseColor("#C9D1D9"));
         backLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         backLbl.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1366,13 +1374,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         RadioGroup backendGroup = new RadioGroup(this);
         backendGroup.setOrientation(LinearLayout.HORIZONTAL);
         mBackendX11Rb = new RadioButton(this);
-        mBackendX11Rb.setText("⚡ X11 Nativo (60 FPS)");
+        mBackendX11Rb.setText(tr("⚡ X11 Nativo (60 FPS)", "⚡ Native X11 (60 FPS)"));
         mBackendX11Rb.setTextColor(Color.parseColor("#E6EDF3"));
         mBackendX11Rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mBackendX11Rb.setId(View.generateViewId());
 
         mBackendVncRb = new RadioButton(this);
-        mBackendVncRb.setText("Visor VNC Integrado");
+        mBackendVncRb.setText(tr("Visor VNC Integrado", "Built-in VNC Viewer"));
         mBackendVncRb.setTextColor(Color.parseColor("#E6EDF3"));
         mBackendVncRb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mBackendVncRb.setId(View.generateViewId());
@@ -1405,12 +1413,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mX11NoticeBox.setLayoutParams(noticeLp);
 
         mX11NoticeText = new TextView(this);
-        mX11NoticeText.setText("Comprobando motor gráfico X11 Nativo integrado...");
+        mX11NoticeText.setText(tr("Comprobando motor gráfico X11 Nativo integrado...", "Checking built-in Native X11 engine..."));
         mX11NoticeText.setTextColor(Color.parseColor("#8B949E"));
         mX11NoticeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mX11NoticeBox.addView(mX11NoticeText);
 
-        mX11DownloadBtn = makeActionButton("⬇ Descargar Termux:X11 APK (GitHub)", "#1F6FEB", v ->
+        mX11DownloadBtn = makeActionButton(tr("⬇ Descargar Termux:X11 APK (GitHub)", "⬇ Download Termux:X11 APK (GitHub)"), "#1F6FEB", v ->
             DesktopManager.openTermuxX11Download(MainActivity.this));
         mX11DownloadBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mX11DownloadBtn.setVisibility(View.GONE);
@@ -1422,7 +1430,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // Desktop environment + Resolution
         TextView deskLbl = new TextView(this);
-        deskLbl.setText("Escritorio y Resolución:");
+        deskLbl.setText(tr("Escritorio y Resolución:", "Desktop & Resolution:"));
         deskLbl.setTextColor(Color.parseColor("#C9D1D9"));
         deskLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         deskLbl.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1432,13 +1440,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         RadioGroup deskGroup = new RadioGroup(this);
         deskGroup.setOrientation(LinearLayout.HORIZONTAL);
         mDeskXfceRb = new RadioButton(this);
-        mDeskXfceRb.setText("XFCE4 (Completo)");
+        mDeskXfceRb.setText(tr("XFCE4 (Completo)", "XFCE4 (Full)"));
         mDeskXfceRb.setTextColor(Color.parseColor("#E6EDF3"));
         mDeskXfceRb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mDeskXfceRb.setId(View.generateViewId());
 
         mDeskLxdeRb = new RadioButton(this);
-        mDeskLxdeRb.setText("LXDE (Ligero)");
+        mDeskLxdeRb.setText(tr("LXDE (Ligero)", "LXDE (Lightweight)"));
         mDeskLxdeRb.setTextColor(Color.parseColor("#E6EDF3"));
         mDeskLxdeRb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mDeskLxdeRb.setId(View.generateViewId());
@@ -1487,7 +1495,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView orientLbl = new TextView(this);
-        orientLbl.setText("Orientación de pantalla:");
+        orientLbl.setText(tr("Orientación de pantalla:", "Screen orientation:"));
         orientLbl.setTextColor(Color.parseColor("#C9D1D9"));
         orientLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         orientLbl.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1504,13 +1512,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mOrientAutoRb.setId(View.generateViewId());
 
         mOrientPortraitRb = new RadioButton(this);
-        mOrientPortraitRb.setText("Vertical");
+        mOrientPortraitRb.setText(tr("Vertical", "Portrait"));
         mOrientPortraitRb.setTextColor(Color.parseColor("#C9D1D9"));
         mOrientPortraitRb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mOrientPortraitRb.setId(View.generateViewId());
 
         mOrientLandscapeRb = new RadioButton(this);
-        mOrientLandscapeRb.setText("Horizontal");
+        mOrientLandscapeRb.setText(tr("Horizontal", "Landscape"));
         mOrientLandscapeRb.setTextColor(Color.parseColor("#C9D1D9"));
         mOrientLandscapeRb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mOrientLandscapeRb.setId(View.generateViewId());
@@ -1538,14 +1546,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         card.addView(mOrientGroup);
 
         mGuiDesktopStatusTv = new TextView(this);
-        mGuiDesktopStatusTv.setText("Estado escritorio: comprobando...");
+        mGuiDesktopStatusTv.setText(tr("Estado escritorio: comprobando...", "Desktop status: checking..."));
         mGuiDesktopStatusTv.setTextColor(Color.parseColor("#8B949E"));
         mGuiDesktopStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mGuiDesktopStatusTv.setTypeface(Typeface.MONOSPACE);
         mGuiDesktopStatusTv.setPadding(0, dp(6), 0, dp(8));
         card.addView(mGuiDesktopStatusTv);
 
-        mInstallDesktopBtn = makeActionButton("⬇ Instalar Escritorio (XFCE4 / LXDE)", "#30363D", v ->
+        mInstallDesktopBtn = makeActionButton(tr("⬇ Instalar Escritorio (XFCE4 / LXDE)", "⬇ Install Desktop (XFCE4 / LXDE)"), "#30363D", v ->
             promptInstallDesktopTarget());
         mInstallDesktopBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         card.addView(mInstallDesktopBtn, new LinearLayout.LayoutParams(
@@ -1645,7 +1653,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mTopBar.addView(mTitleView, titleLp);
 
         mChrootPill = new TextView(this);
-        mChrootPill.setText("⌂ Inicio");
+        mChrootPill.setText(tr("⌂ Inicio", "⌂ Home"));
         mChrootPill.setTextColor(Color.WHITE);
         mChrootPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         mChrootPill.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1799,14 +1807,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         spacesHead.setPadding(dp(14), dp(8), dp(12), dp(4));
 
         TextView spacesLbl = new TextView(this);
-        spacesLbl.setText("ESPACIOS");
+        spacesLbl.setText(tr("ESPACIOS", "SPACES"));
         spacesLbl.setTextColor(Color.parseColor("#8B949E"));
         spacesLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         spacesLbl.setTypeface(Typeface.DEFAULT_BOLD);
         spacesHead.addView(spacesLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView addSpaceLink = new TextView(this);
-        addSpaceLink.setText("+ Nuevo");
+        addSpaceLink.setText(tr("+ Nuevo", "+ New"));
         addSpaceLink.setTextColor(Color.parseColor("#58A6FF"));
         addSpaceLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         addSpaceLink.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1829,7 +1837,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         body.addView(midDiv, mdLp);
 
         TextView sessLabel = new TextView(this);
-        sessLabel.setText("SESIONES");
+        sessLabel.setText(tr("SESIONES", "SESSIONS"));
         sessLabel.setTextColor(Color.parseColor("#8B949E"));
         sessLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         sessLabel.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1853,14 +1861,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setPadding(dp(10), dp(8), dp(10), dp(10));
 
-        mDrawerDesktopBtn = makeDrawerActionButton("🖥 Volver al Escritorio", "#238636", v -> {
+        mDrawerDesktopBtn = makeDrawerActionButton(tr("🖥 Volver al Escritorio", "🖥 Return to Desktop"), "#238636", v -> {
             mDrawerLayout.closeDrawer();
             showDesktopView();
         });
         mDrawerDesktopBtn.setVisibility(View.GONE);
         actions.addView(mDrawerDesktopBtn);
 
-        Button newSessionBtn = makeDrawerActionButton("+ Nueva terminal", "#D70A53", v ->
+        Button newSessionBtn = makeDrawerActionButton(tr("+ Nueva terminal", "+ New terminal"), "#D70A53", v ->
             showNewSessionChooserDialog());
         newSessionBtn.setGravity(Gravity.CENTER);
         actions.addView(newSessionBtn);
@@ -1878,7 +1886,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         halfLeft.setMargins(0, 0, dp(3), 0);
         toolsRow.addView(mDrawerWakeLockBtn, halfLeft);
 
-        Button toolsBtn = makeDrawerCompactButton("🧰 Herramientas", "#21262D", v ->
+        Button toolsBtn = makeDrawerCompactButton(tr("🧰 Herramientas", "🧰 Tools"), "#21262D", v ->
             showDrawerToolsDialog());
         LinearLayout.LayoutParams halfRight = new LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1964,9 +1972,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("Nueva terminal")
+            .setTitle(tr("Nueva terminal", "New terminal"))
             .setView(scroll)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         boolean hasRoot = mLastReport != null && mLastReport.hasRoot;
@@ -2002,7 +2010,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         addChooserDialogButton(box,
-            hasRoot ? "⚡ Shell Android (su)" : "🐚 Shell Android (sh)", "#21262D", !first, dlg, () -> {
+            hasRoot ? tr("⚡ Shell Android (su)", "⚡ Android Shell (su)") : tr("🐚 Shell Android (sh)", "🐚 Android Shell (sh)"), "#21262D", !first, dlg, () -> {
                 mDrawerLayout.closeDrawer();
                 if (hasRoot) {
                     openNewAndroidRootSession();
@@ -2010,7 +2018,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     openNewAndroidShellSession();
                 }
             });
-        addChooserDialogButton(box, "+ Crear nuevo espacio Debian...", "#1F6FEB", true, dlg, () -> {
+        addChooserDialogButton(box, tr("+ Crear nuevo espacio Debian...", "+ Create new Debian space..."), "#1F6FEB", true, dlg, () -> {
             mDrawerLayout.closeDrawer();
             showCreateUnifiedSpaceDialog();
         });
@@ -2027,43 +2035,43 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(box);
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("Herramientas")
+            .setTitle(tr("Herramientas", "Tools"))
             .setView(scroll)
-            .setNegativeButton("Cerrar", null)
+            .setNegativeButton(tr("Cerrar", "Close"), null)
             .create();
 
         boolean storageOk = ProotManager.hasSharedStorageAccess(this);
         boolean bootActive = mSettings.isBootAutostartEnabled();
 
-        addChooserDialogButton(box, "⚡ Snippets / Comandos rápidos", "#21262D", false, dlg, () -> {
+        addChooserDialogButton(box, tr("⚡ Snippets / Comandos rápidos", "⚡ Snippets / Quick commands"), "#21262D", false, dlg, () -> {
             mDrawerLayout.closeDrawer();
             showSnippetsDialog();
         });
         addChooserDialogButton(box,
-            storageOk ? "📁 Almacenamiento compartido (/sdcard OK)" : "📁 Configurar almacenamiento (setup-storage)",
+            storageOk ? tr("📁 Almacenamiento compartido (/sdcard OK)", "📁 Shared storage (/sdcard OK)") : tr("📁 Configurar almacenamiento (setup-storage)", "📁 Setup shared storage (setup-storage)"),
             storageOk ? "#238636" : "#21262D", true, dlg, () -> {
                 mDrawerLayout.closeDrawer();
                 runSetupStorageFlow();
             });
-        addChooserDialogButton(box, "📂 Abrir archivos Debian (SAF)", "#21262D", true, dlg, () -> {
+        addChooserDialogButton(box, tr("📂 Abrir archivos Debian (SAF)", "📂 Browse Debian files (SAF)"), "#21262D", true, dlg, () -> {
             mDrawerLayout.closeDrawer();
             openDocumentsProvider();
         });
-        addChooserDialogButton(box, "💾 Respaldo y Restauración (.tar.gz)", "#21262D", true, dlg, () -> {
+        addChooserDialogButton(box, tr("💾 Respaldo y Restauración (.tar.gz)", "💾 Backup & Restore (.tar.gz)"), "#21262D", true, dlg, () -> {
             mDrawerLayout.closeDrawer();
             showBackupRestoreDialog();
         });
         addChooserDialogButton(box,
-            bootActive ? "🚀 Autoarranque al iniciar (ACTIVO)" : "🚀 Autoarranque al iniciar",
+            bootActive ? tr("🚀 Autoarranque al iniciar (ACTIVO)", "🚀 Boot autostart (ACTIVE)") : tr("🚀 Autoarranque al iniciar", "🚀 Boot autostart"),
             bootActive ? "#238636" : "#21262D", true, dlg, () -> {
                 mDrawerLayout.closeDrawer();
                 showBootAutostartDialog();
             });
-        addChooserDialogButton(box, "🩺 Diagnóstico del sistema", "#21262D", true, dlg, () -> {
+        addChooserDialogButton(box, tr("🩺 Diagnóstico del sistema", "🩺 System diagnostics"), "#21262D", true, dlg, () -> {
             mDrawerLayout.closeDrawer();
             showSystemDiagnosticsDialog();
         });
-        addChooserDialogButton(box, "ℹ Acerca de DebianTerm", "#21262D", true, dlg, () -> {
+        addChooserDialogButton(box, tr("ℹ Acerca de DebianTerm", "ℹ About DebianTerm"), "#21262D", true, dlg, () -> {
             mDrawerLayout.closeDrawer();
             showAboutDialog();
         });
@@ -2083,10 +2091,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         box.setPadding(dp(18), dp(12), dp(18), dp(10));
 
         TextView info = new TextView(this);
-        info.setText("Debian 12 (Bookworm) Chroot & PRoot Terminal para Android con gráficos Sixel y escritorio XFCE4/LXDE.\n\n"
-            + "Desarrollado por: TeykerCol (Sergio Romero)\n"
-            + "Licencia: GNU GPL v3 (Código Abierto)\n"
-            + "Soporte y reportes: GitHub Issues");
+        info.setText(tr(
+            "Debian 12 (Bookworm) Chroot & PRoot Terminal para Android con gráficos Sixel y escritorio XFCE4/LXDE.\n\n"
+                + "Desarrollado por: TeykerCol (Sergio Romero)\n"
+                + "Licencia: GNU GPL v3 (Código Abierto)\n"
+                + "Soporte y reportes: GitHub Issues",
+            "Debian 12 (Bookworm) Chroot & PRoot Terminal for Android with Sixel graphics and XFCE4/LXDE desktop.\n\n"
+                + "Developed by: TeykerCol (Sergio Romero)\n"
+                + "License: GNU GPL v3 (Open Source)\n"
+                + "Support & bug reports: GitHub Issues"));
         info.setTextColor(Color.parseColor("#E6EDF3"));
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         info.setLineSpacing(0f, 1.15f);
@@ -2098,14 +2111,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final AlertDialog dlg = new AlertDialog.Builder(this)
             .setTitle("DebianTerm v" + ver)
             .setView(scroll)
-            .setPositiveButton("Cerrar", null)
+            .setPositiveButton(tr("Cerrar", "Close"), null)
             .create();
 
-        addChooserDialogButton(box, "☕ Apoyar proyecto en Ko-fi", "#D9463E", true, dlg,
+        addChooserDialogButton(box, tr("☕ Apoyar proyecto en Ko-fi", "☕ Support project on Ko-fi"), "#D9463E", true, dlg,
             () -> openExternalUrl(APP_KOFI_URL));
-        addChooserDialogButton(box, "💻 Código fuente en GitHub", "#1F6FEB", true, dlg,
+        addChooserDialogButton(box, tr("💻 Código fuente en GitHub", "💻 Source code on GitHub"), "#1F6FEB", true, dlg,
             () -> openExternalUrl(APP_GITHUB_URL));
-        addChooserDialogButton(box, "🐛 Reportar fallo (GitHub Issues)", "#21262D", true, dlg,
+        addChooserDialogButton(box, tr("🐛 Reportar fallo (GitHub Issues)", "🐛 Report a bug (GitHub Issues)"), "#21262D", true, dlg,
             () -> openExternalUrl(APP_ISSUES_URL));
 
         dlg.show();
@@ -2116,7 +2129,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             startActivity(intent);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No se encontró navegador para abrir el enlace.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("No se encontró navegador para abrir el enlace.", "No browser found to open link."), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -2297,19 +2310,21 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final boolean hasVnc
     ) {
         if (mService == null) {
-            Toast.makeText(this, "Servicio de terminal iniciando, inténtalo de nuevo.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Servicio de terminal iniciando, inténtalo de nuevo.", "Terminal service starting, please try again."), Toast.LENGTH_SHORT).show();
             return;
         }
         DesktopManager.DesktopStatus ds = mLastReport.desktopStatus;
         if (!hasDesktop || (DesktopManager.BACKEND_VNC.equals(backend) && !hasVnc)) {
             String desktopLabel = DesktopManager.DESKTOP_LXDE.equals(desktopId) ? "LXDE" : "XFCE4";
             new AlertDialog.Builder(this)
-                .setTitle("Entorno gráfico no instalado")
-                .setMessage("Para iniciar '" + spaceLabel + "' en modo gráfico necesitas instalar " + desktopLabel
-                    + " + TigerVNC mediante apt-get (~350–600 MB).\n\n¿Deseas instalarlo ahora?")
-                .setPositiveButton("Instalar ahora en terminal", (d, w) ->
+                .setTitle(tr("Entorno gráfico no instalado", "Graphical environment not installed"))
+                .setMessage(trf(
+                    "Para iniciar '%s' en modo gráfico necesitas instalar %s + TigerVNC mediante apt-get (~350–600 MB).\n\n¿Deseas instalarlo ahora?",
+                    "To launch '%s' in graphical mode you need to install %s + TigerVNC via apt-get (~350–600 MB).\n\nInstall it now?",
+                    spaceLabel, desktopLabel))
+                .setPositiveButton(tr("Instalar ahora en terminal", "Install now in terminal"), (d, w) ->
                     startDesktopInstallInTerminal(isRootMode, desktopId))
-                .setNegativeButton("Cancelar", null)
+                .setNegativeButton(tr("Cancelar", "Cancel"), null)
                 .show();
             return;
         }
@@ -2320,17 +2335,20 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             }
             if (!ds.termuxX11Installed) {
                 new AlertDialog.Builder(this)
-                    .setTitle("Termux:X11 no está instalado")
-                    .setMessage("No se encontró el motor X11 integrado ni la app Termux:X11 en este dispositivo.\n\n"
-                        + "Puedes usar el Visor VNC Integrado ahora mismo o descargar Termux:X11 APK.")
-                    .setPositiveButton("⬇ Descargar Termux:X11 APK", (d, w) ->
+                    .setTitle(tr("Termux:X11 no está instalado", "Termux:X11 is not installed"))
+                    .setMessage(tr(
+                        "No se encontró el motor X11 integrado ni la app Termux:X11 en este dispositivo.\n\n"
+                            + "Puedes usar el Visor VNC Integrado ahora mismo o descargar Termux:X11 APK.",
+                        "Neither the built-in X11 engine nor the Termux:X11 app was found on this device.\n\n"
+                            + "You can use the Built-in VNC Viewer right now or download the Termux:X11 APK."))
+                    .setPositiveButton(tr("⬇ Descargar Termux:X11 APK", "⬇ Download Termux:X11 APK"), (d, w) ->
                         DesktopManager.openTermuxX11Download(MainActivity.this))
-                    .setNeutralButton("Usar Visor VNC Integrado ahora", (d, w) -> {
+                    .setNeutralButton(tr("Usar Visor VNC Integrado ahora", "Use Built-in VNC Viewer now"), (d, w) -> {
                         mSettings.setGuiBackend(DesktopManager.BACKEND_VNC);
                         if (mBackendVncRb != null) mBackendVncRb.setChecked(true);
                         openVncDesktopSession(isRootMode);
                     })
-                    .setNegativeButton("Cancelar", null)
+                    .setNegativeButton(tr("Cancelar", "Cancel"), null)
                     .show();
                 return;
             }
@@ -2342,7 +2360,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void launchGraphicalDebian(final boolean isRootMode) {
         if (mService == null) {
-            Toast.makeText(this, "Servicio de terminal iniciando, inténtalo de nuevo.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Servicio de terminal iniciando, inténtalo de nuevo.", "Terminal service starting, please try again."), Toast.LENGTH_SHORT).show();
             return;
         }
         final String desktopId = mSettings.getDesktopEnv();
@@ -2357,7 +2375,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void startDesktopInstallInTerminal(boolean isRootMode, String desktopId) {
         if (mService == null) {
-            Toast.makeText(this, "Servicio de terminal iniciando, inténtalo de nuevo.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Servicio de terminal iniciando, inténtalo de nuevo.", "Terminal service starting, please try again."), Toast.LENGTH_SHORT).show();
             return;
         }
         showTerminalView();
@@ -2432,9 +2450,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         switchToSession(deskSession);
         showDesktopView();
         mDesktopOverlay.setVisibility(View.VISIBLE);
-        mDesktopOverlayText.setText("Iniciando "
-            + (DesktopManager.DESKTOP_LXDE.equals(mSettings.getDesktopEnv()) ? "LXDE" : "XFCE4")
-            + " (" + res[0] + "×" + res[1] + ") en VNC :1...");
+        mDesktopOverlayText.setText(trf("Iniciando %s (%d×%d) en VNC :1...", "Starting %s (%d×%d) on VNC :1...",
+            DesktopManager.DESKTOP_LXDE.equals(mSettings.getDesktopEnv()) ? "LXDE" : "XFCE4", res[0], res[1]));
 
         connectVncClient();
         refreshDrawerSessions();
@@ -2487,7 +2504,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     if (mRfbClient != client) return;
                     if (isDesktopVisible()) {
                         mDesktopOverlay.setVisibility(View.VISIBLE);
-                        mDesktopOverlayText.setText("Sesión VNC finalizada: " + reason);
+                        mDesktopOverlayText.setText(tr("Sesión VNC finalizada: ", "VNC session ended: ") + reason);
                     }
                 });
             }
@@ -2552,9 +2569,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         switchToSession(deskSession);
         showDesktopView();
         mDesktopOverlay.setVisibility(View.VISIBLE);
-        mDesktopOverlayText.setText("Iniciando "
-            + (DesktopManager.DESKTOP_LXDE.equals(mSettings.getDesktopEnv()) ? "LXDE" : "XFCE4")
-            + " (" + (fitToScreen ? "Ajustar • " : "") + res[0] + "×" + res[1] + ") en X11 Nativo (60 FPS)...");
+        mDesktopOverlayText.setText(trf(
+            "Iniciando %s (%s%d×%d) en X11 Nativo (60 FPS)...",
+            "Starting %s (%s%d×%d) on Native X11 (60 FPS)...",
+            DesktopManager.DESKTOP_LXDE.equals(mSettings.getDesktopEnv()) ? "LXDE" : "XFCE4",
+            fitToScreen ? tr("Ajustar • ", "Fit • ") : "",
+            res[0], res[1]));
 
         scheduleX11Connect(0);
         refreshDrawerSessions();
@@ -2621,7 +2641,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             scheduleX11Connect(mX11ConnectAttempt + 1);
         } else if (isDesktopVisible()) {
             mDesktopOverlay.setVisibility(View.VISIBLE);
-            mDesktopOverlayText.setText("No se pudo conectar con X11 Nativo (:0).\nPulsa 'Ver consola del servidor' para revisar el registro.");
+            mDesktopOverlayText.setText(tr(
+                "No se pudo conectar con X11 Nativo (:0).\nPulsa 'Ver consola del servidor' para revisar el registro.",
+                "Could not connect to Native X11 (:0).\nTap 'View server console' to inspect the log."));
         }
     }
 
@@ -2733,9 +2755,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             updateWakeLockUi();
             if (willEnable) {
                 requestNotificationsPermissionIfNeeded(false);
-                Toast.makeText(this, "Wake Lock activado (se aplicará al abrir sesión).", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, tr("Wake Lock activado (se aplicará al abrir sesión).", "Wake Lock enabled (applies when opening a session)."), Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "Wake Lock desactivado.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, tr("Wake Lock desactivado.", "Wake Lock disabled."), Toast.LENGTH_SHORT).show();
             }
             return;
         }
@@ -2746,11 +2768,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (willEnable) {
             requestNotificationsPermissionIfNeeded(false);
             String msg = DebianTermService.isIgnoringBatteryOptimizations(this)
-                ? "Wake Lock (CPU + WiFi) activado."
-                : "Wake Lock (CPU + WiFi) activo. Recomendado desactivar optimización de batería (Doze).";
+                ? tr("Wake Lock (CPU + WiFi) activado.", "Wake Lock (CPU + WiFi) enabled.")
+                : tr("Wake Lock (CPU + WiFi) activo. Recomendado desactivar optimización de batería (Doze).", "Wake Lock (CPU + WiFi) active. Disabling battery optimization (Doze) is recommended.");
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         } else {
-            Toast.makeText(this, "Wake Lock liberado.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Wake Lock liberado.", "Wake Lock released."), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2810,14 +2832,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:" + getPackageName())));
             } catch (ActivityNotFoundException ignored) {
-                Toast.makeText(this, "Activa las notificaciones en Ajustes del sistema.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, tr("Activa las notificaciones en Ajustes del sistema.", "Enable notifications in system Settings."), Toast.LENGTH_LONG).show();
             }
         }
     }
 
     private void requestIgnoreBatteryOptimizations() {
         if (DebianTermService.isIgnoringBatteryOptimizations(this)) {
-            Toast.makeText(this, "DebianTerm ya está excluida de optimización de batería (Doze).", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("DebianTerm ya está excluida de optimización de batería (Doze).", "DebianTerm is already excluded from battery optimization (Doze)."), Toast.LENGTH_SHORT).show();
             return;
         }
         try {
@@ -2827,7 +2849,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             try {
                 startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
             } catch (ActivityNotFoundException ignored) {
-                Toast.makeText(this, "Desactiva la optimización de batería manualmente en Ajustes.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, tr("Desactiva la optimización de batería manualmente en Ajustes.", "Disable battery optimization manually in Settings."), Toast.LENGTH_LONG).show();
             }
         }
     }
@@ -2843,14 +2865,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     }
                     runOnUiThread(() -> {
                         Toast.makeText(MainActivity.this,
-                            "✓ Almacenamiento configurado: /sdcard y ~/storage listos.",
+                            tr("✓ Almacenamiento configurado: /sdcard y ~/storage listos.", "✓ Storage configured: /sdcard and ~/storage ready."),
                             Toast.LENGTH_LONG).show();
                         updateWakeLockUi();
                         runRequirementsCheckAsync(false);
                     });
                 } catch (IOException e) {
                     runOnUiThread(() -> Toast.makeText(MainActivity.this,
-                        "Error configurando ~/storage: " + e.getMessage(),
+                        tr("Error configurando ~/storage: ", "Error configuring ~/storage: ") + e.getMessage(),
                         Toast.LENGTH_LONG).show());
                 }
             });
@@ -2858,7 +2880,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Toast.makeText(this,
-                "Activa 'Permitir administrar todos los archivos' para usar /sdcard en Debian Sin Root.",
+                tr("Activa 'Permitir administrar todos los archivos' para usar /sdcard en Debian Sin Root.", "Enable 'Allow access to manage all files' to use /sdcard in Rootless Debian."),
                 Toast.LENGTH_LONG).show();
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -2868,7 +2890,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
                 } catch (ActivityNotFoundException ignored) {
                     Toast.makeText(this,
-                        "Concede acceso a archivos manualmente en Ajustes de Android.",
+                        tr("Concede acceso a archivos manualmente en Ajustes de Android.", "Grant file access manually in Android Settings."),
                         Toast.LENGTH_LONG).show();
                 }
             }
@@ -2895,9 +2917,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             mDashResumeContainer.setVisibility(View.VISIBLE);
             mDashResumeBtn.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
             if (running > 0) {
-                mDashResumeBtn.setText("↩ Volver a la terminal activa (" + running + ")");
+                mDashResumeBtn.setText(trf("↩ Volver a la terminal activa (%d)", "↩ Return to active terminal (%d)", running));
             } else {
-                mDashResumeBtn.setText("↩ Ver terminal finalizada (" + total + ")");
+                mDashResumeBtn.setText(trf("↩ Ver terminal finalizada (%d)", "↩ View finished terminal (%d)", total));
             }
         } else {
             mDashResumeContainer.setVisibility(View.GONE);
@@ -2926,7 +2948,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             TextView nameTv = new TextView(this);
             String label = mService.getSessionDisplayName(s);
             if (!s.isRunning()) {
-                label += " (finalizada)";
+                label += tr(" (finalizada)", " (finished)");
             }
             nameTv.setText(label);
             nameTv.setTextColor(active ? Color.WHITE : Color.parseColor("#C9D1D9"));
@@ -3031,16 +3053,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             input.setSelection(input.getText().length());
         }
         new AlertDialog.Builder(this)
-            .setTitle("Renombrar sesión")
+            .setTitle(tr("Renombrar sesión", "Rename session"))
             .setView(input)
-            .setPositiveButton("Guardar", (d, w) -> {
+            .setPositiveButton(tr("Guardar", "Save"), (d, w) -> {
                 if (mService != null) {
                     mService.renameSession(session, input.getText().toString());
                     updateSessionTitle();
                     refreshDrawerSessions();
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -3061,7 +3083,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 mDashCheckSpinner.setVisibility(View.VISIBLE);
             }
             if (mDashSubtitleTv != null) {
-                mDashSubtitleTv.setText("Rust Hybrid • Verificando sistema...");
+                mDashSubtitleTv.setText(tr("Rust Hybrid • Verificando sistema...", "Rust Hybrid • Checking system..."));
             }
         }
 
@@ -3177,9 +3199,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     private static String formatFreeStorageShort(long freeMb) {
         if (freeMb <= 0L) return "";
         if (freeMb >= 1024L) {
-            return String.format(java.util.Locale.US, "%.1f GB libres", freeMb / 1024.0);
+            return trf("%.1f GB libres", "%.1f GB free", freeMb / 1024.0);
         }
-        return freeMb + " MB libres";
+        return trf("%d MB libres", "%d MB free", freeMb);
     }
 
     private void renderDashboardReport(SystemRequirements.Report r) {
@@ -3187,7 +3209,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 1. Minimalist header subtitle
         if (mDashSubtitleTv != null) {
-            String modeTag = r.hasRoot ? "Root OK" : (r.prootBinariesReady ? "Sin Root (PRoot)" : "Sin motor");
+            String modeTag = r.hasRoot ? "Root OK" : (r.prootBinariesReady ? tr("Sin Root (PRoot)", "Rootless (PRoot)") : tr("Sin motor", "No engine"));
             String storageTag = formatFreeStorageShort(r.freeStorageMb);
             mDashSubtitleTv.setText(storageTag.isEmpty()
                 ? ("Rust Hybrid • " + modeTag)
@@ -3198,14 +3220,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (mDashAlertPill != null) {
             int warnings = countSystemWarnings(r);
             if (!r.meetsMinimumRequirements()) {
-                mDashAlertPill.setText("✕ Requisitos mínimos no cumplidos • Toca para revisar ›");
+                mDashAlertPill.setText(tr("✕ Requisitos mínimos no cumplidos • Toca para revisar ›", "✕ Minimum requirements not met • Tap to review ›"));
                 mDashAlertPill.setTextColor(Color.parseColor("#FF7B72"));
                 mDashAlertPill.setBackground(makeRoundedBg("#240E11", "#F85149", 8));
                 mDashAlertPill.setVisibility(View.VISIBLE);
             } else if (warnings > 0) {
-                mDashAlertPill.setText("⚠ " + warnings
-                    + (warnings == 1 ? " aviso del sistema" : " avisos del sistema")
-                    + " • Toca para revisar ›");
+                mDashAlertPill.setText(warnings == 1
+                    ? tr("⚠ 1 aviso del sistema • Toca para revisar ›", "⚠ 1 system warning • Tap to review ›")
+                    : trf("⚠ %d avisos del sistema • Toca para revisar ›", "⚠ %d system warnings • Tap to review ›", warnings));
                 mDashAlertPill.setTextColor(Color.parseColor("#E3B341"));
                 mDashAlertPill.setBackground(makeRoundedBg("#1B170A", "#9E6A03", 8));
                 mDashAlertPill.setVisibility(View.VISIBLE);
@@ -3219,17 +3241,17 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (mX11NoticeBox != null && mX11NoticeText != null && mX11DownloadBtn != null) {
             if (ds.builtInX11Available) {
                 mX11NoticeBox.setBackground(makeRoundedBg("#0D1117", "#238636", 6));
-                mX11NoticeText.setText("✓ Motor X11 Nativo (Lorie 60 FPS) integrado — Sin instalar apps externas.");
+                mX11NoticeText.setText(tr("✓ Motor X11 Nativo (Lorie 60 FPS) integrado — Sin instalar apps externas.", "✓ Built-in Native X11 engine (Lorie 60 FPS) — No external apps needed."));
                 mX11NoticeText.setTextColor(Color.parseColor("#3FB950"));
                 mX11DownloadBtn.setVisibility(View.GONE);
             } else if (ds.termuxX11Installed) {
                 mX11NoticeBox.setBackground(makeRoundedBg("#0D1117", "#238636", 6));
-                mX11NoticeText.setText("✓ Termux:X11 v" + ds.termuxX11Version + " detectado — VNC o X11 listos.");
+                mX11NoticeText.setText(trf("✓ Termux:X11 v%s detectado — VNC o X11 listos.", "✓ Termux:X11 v%s detected — VNC or X11 ready.", ds.termuxX11Version));
                 mX11NoticeText.setTextColor(Color.parseColor("#3FB950"));
                 mX11DownloadBtn.setVisibility(View.GONE);
             } else {
                 mX11NoticeBox.setBackground(makeRoundedBg("#0D1117", "#1F6FEB", 6));
-                mX11NoticeText.setText("ℹ Puedes usar el Visor VNC Integrado o descargar Termux:X11 APK.");
+                mX11NoticeText.setText(tr("ℹ Puedes usar el Visor VNC Integrado o descargar Termux:X11 APK.", "ℹ You can use the Built-in VNC Viewer or download the Termux:X11 APK."));
                 mX11NoticeText.setTextColor(Color.parseColor("#79C0FF"));
                 mX11DownloadBtn.setVisibility(View.VISIBLE);
             }
@@ -3237,16 +3259,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         if (mGuiDesktopStatusTv != null) {
             String rootGui = !r.rootStatus.rootfsExists
-                ? "sin Debian"
+                ? tr("sin Debian", "no Debian")
                 : (ds.rootDesktopInstalled
-                    ? (ds.rootDesktopName + (ds.rootVncServerInstalled ? " + VNC ✓" : " (falta VNC)"))
-                    : "sin escritorio");
+                    ? (ds.rootDesktopName + (ds.rootVncServerInstalled ? " + VNC ✓" : tr(" (falta VNC)", " (missing VNC)")))
+                    : tr("sin escritorio", "no desktop"));
             String prootGui = !r.prootStatus.rootfsExists
-                ? "sin Debian"
+                ? tr("sin Debian", "no Debian")
                 : (ds.prootDesktopInstalled
-                    ? (ds.prootDesktopName + (ds.prootVncServerInstalled ? " + VNC ✓" : " (falta VNC)"))
-                    : "sin escritorio");
-            mGuiDesktopStatusTv.setText("Escritorio → Root: " + rootGui + " | PRoot: " + prootGui);
+                    ? (ds.prootDesktopName + (ds.prootVncServerInstalled ? " + VNC ✓" : tr(" (falta VNC)", " (missing VNC)")))
+                    : tr("sin escritorio", "no desktop"));
+            mGuiDesktopStatusTv.setText(trf("Escritorio → Root: %s | PRoot: %s", "Desktop → Root: %s | PRoot: %s", rootGui, prootGui));
         }
 
         updateModeToggleVisuals();
@@ -3263,13 +3285,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         SystemRequirements.Report r = mLastReport;
         if (r == null || r.rootStatus == null || r.prootStatus == null || r.desktopStatus == null) {
             mInstallDesktopBtn.setEnabled(false);
-            mInstallDesktopBtn.setText("Comprobando espacios Debian...");
+            mInstallDesktopBtn.setText(tr("Comprobando espacios Debian...", "Checking Debian spaces..."));
             return;
         }
         int installedCount = countInstalledSpacesCount(r);
         mInstallDesktopBtn.setEnabled(installedCount > 0);
         if (installedCount == 0) {
-            mInstallDesktopBtn.setText("Crea primero un espacio Debian");
+            mInstallDesktopBtn.setText(tr("Crea primero un espacio Debian", "Create a Debian space first"));
             return;
         }
         String deskId = mSettings.getDesktopEnv();
@@ -3281,8 +3303,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             && (!canRoot || (ds.isDesktopInstalled(true, deskId) && ds.rootVncServerInstalled))
             && (!canProot || (ds.isDesktopInstalled(false, deskId) && ds.prootVncServerInstalled));
         mInstallDesktopBtn.setText(allReadyHaveDesk
-            ? ("↻ Reinstalar / Reparar " + deskName + " + VNC")
-            : ("⬇ Instalar " + deskName + " + VNC en un espacio"));
+            ? trf("↻ Reinstalar / Reparar %s + VNC", "↻ Reinstall / Repair %s + VNC", deskName)
+            : trf("⬇ Instalar %s + VNC en un espacio", "⬇ Install %s + VNC in a space", deskName));
     }
 
     private void updatePathButtonsForMode() {
@@ -3297,7 +3319,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         if (r == null || r.items.isEmpty()) {
             TextView loading = new TextView(this);
-            loading.setText("Cargando espacios Debian...");
+            loading.setText(tr("Cargando espacios Debian...", "Loading Debian spaces..."));
             loading.setTextColor(Color.parseColor("#8B949E"));
             loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             loading.setPadding(dp(8), dp(14), dp(8), dp(14));
@@ -3340,7 +3362,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
                 String subtitle;
                 if (!installed) {
-                    subtitle = "Pendiente de instalar • " + (spec.isImageContainer() ? spec.imagePath : spec.rootfsPath);
+                    subtitle = tr("Pendiente de instalar • ", "Not installed yet • ") + (spec.isImageContainer() ? spec.imagePath : spec.rootfsPath);
                 } else {
                     StringBuilder sb = new StringBuilder();
                     sb.append(pretty.isEmpty() ? releaseShort : pretty);
@@ -3351,7 +3373,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     int mounts = (st != null)
                         ? st.activeMountsCount
                         : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.activeMounts.size() : 0);
-                    if (mounts > 0) sb.append(" • ").append(mounts).append(" montajes");
+                    if (mounts > 0) sb.append(" • ").append(mounts).append(tr(" montajes", " mounts"));
                     subtitle = sb.toString();
                 }
 
@@ -3362,14 +3384,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 String primaryLabel;
                 String primaryColor = "#D70A53";
                 if (!installed) {
-                    primaryLabel = "⬇ Instalar";
+                    primaryLabel = tr("⬇ Instalar", "⬇ Install");
                 } else if (guiMode) {
-                    primaryLabel = "🖥 Escritorio";
+                    primaryLabel = tr("🖥 Escritorio", "🖥 Desktop");
                     primaryColor = "#238636";
                 } else if (hasActiveSession) {
-                    primaryLabel = "↩ Volver";
+                    primaryLabel = tr("↩ Volver", "↩ Resume");
                 } else {
-                    primaryLabel = "▶ Abrir";
+                    primaryLabel = tr("▶ Abrir", "▶ Open");
                 }
 
                 final RootContainerManager.ContainerRuntimeStatus finalSt = st;
@@ -3450,7 +3472,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
             String subtitle;
             if (!installed) {
-                subtitle = "Pendiente de instalar • Sin Root";
+                subtitle = tr("Pendiente de instalar • Sin Root", "Not installed yet • Rootless");
             } else {
                 StringBuilder sb = new StringBuilder();
                 sb.append(pretty.isEmpty() ? releaseShort : pretty);
@@ -3458,7 +3480,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     ? pst.rootfsSizeSummary
                     : (pspec.isDefaultLegacy && r.prootStatus != null ? r.prootStatus.rootfsSizeSummary : "");
                 if (!sizeStr.isEmpty()) sb.append(" • ").append(sizeStr);
-                sb.append(" • Sin Root");
+                sb.append(tr(" • Sin Root", " • Rootless"));
                 subtitle = sb.toString();
             }
 
@@ -3468,13 +3490,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
             String primaryLabel;
             if (!installed) {
-                primaryLabel = "⬇ Instalar";
+                primaryLabel = tr("⬇ Instalar", "⬇ Install");
             } else if (guiMode) {
-                primaryLabel = "🖥 Escritorio";
+                primaryLabel = tr("🖥 Escritorio", "🖥 Desktop");
             } else if (hasActiveSession) {
-                primaryLabel = "↩ Volver";
+                primaryLabel = tr("↩ Volver", "↩ Resume");
             } else {
-                primaryLabel = "▶ Abrir";
+                primaryLabel = tr("▶ Abrir", "▶ Open");
             }
 
             final ProotManager.ProotStatus finalPst = pst;
@@ -3485,7 +3507,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 engineBadge,
                 "#238636",
                 subtitle,
-                enabled ? primaryLabel : "Sin binario PRoot",
+                enabled ? primaryLabel : tr("Sin binario PRoot", "Missing PRoot binary"),
                 enabled ? "#238636" : "#30363D",
                 enabled,
                 () -> {
@@ -3532,7 +3554,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             ecLp.setMargins(0, 0, 0, dp(10));
 
             TextView title = new TextView(this);
-            title.setText("🐧 Crea tu primer espacio Debian");
+            title.setText(tr("🐧 Crea tu primer espacio Debian", "🐧 Create your first Debian space"));
             title.setTextColor(Color.parseColor("#E6EDF3"));
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
             title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -3540,20 +3562,22 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
             TextView desc = new TextView(this);
             desc.setText(hasRoot
-                ? "Puedes crear espacios aislados con Debian 13 (Trixie) o Debian 12 (Bookworm) usando Root (.img o carpeta) o Sin Root (PRoot)."
-                : "Crea un espacio aislado con Debian 13 (Trixie) o Debian 12 (Bookworm) en modo Sin Root (PRoot), sin modificar Android.");
+                ? tr("Puedes crear espacios aislados con Debian 13 (Trixie) o Debian 12 (Bookworm) usando Root (.img o carpeta) o Sin Root (PRoot).",
+                     "You can create isolated Debian 13 (Trixie) or Debian 12 (Bookworm) spaces using Root (.img or directory) or Rootless (PRoot).")
+                : tr("Crea un espacio aislado con Debian 13 (Trixie) o Debian 12 (Bookworm) en modo Sin Root (PRoot), sin modificar Android.",
+                     "Create an isolated Debian 13 (Trixie) or Debian 12 (Bookworm) space in Rootless (PRoot) mode, without modifying Android."));
             desc.setTextColor(Color.parseColor("#8B949E"));
             desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             desc.setPadding(0, dp(6), 0, dp(14));
             emptyCard.addView(desc);
 
-            Button createFirstBtn = makeActionButton("+ Crear espacio Debian", "#D70A53", v -> showCreateUnifiedSpaceDialog());
+            Button createFirstBtn = makeActionButton(tr("+ Crear espacio Debian", "+ Create Debian space"), "#D70A53", v -> showCreateUnifiedSpaceDialog());
             emptyCard.addView(createFirstBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             if (!hasRoot) {
                 TextView retryRootLink = new TextView(this);
-                retryRootLink.setText("↻ ¿Tienes Magisk/KSU? Reintentar permisos Root");
+                retryRootLink.setText(tr("↻ ¿Tienes Magisk/KSU? Reintentar permisos Root", "↻ Have Magisk/KSU? Retry Root permissions"));
                 retryRootLink.setTextColor(Color.parseColor("#58A6FF"));
                 retryRootLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                 retryRootLink.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -3561,7 +3585,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 retryRootLink.setOnClickListener(v -> {
                     ChrootManager.clearSuCache();
                     runRequirementsCheckAsync(false, true);
-                    Toast.makeText(this, "Comprobando permisos root (su)...", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, tr("Comprobando permisos root (su)...", "Checking root permissions (su)..."), Toast.LENGTH_SHORT).show();
                 });
                 emptyCard.addView(retryRootLink);
             }
@@ -3570,7 +3594,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         if (mDrawerSpacesContainer != null && drawerShown == 0) {
             TextView none = new TextView(this);
-            none.setText("Sin espacios instalados");
+            none.setText(tr("Sin espacios instalados", "No installed spaces"));
             none.setTextColor(Color.parseColor("#6E7681"));
             none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             none.setPadding(dp(16), dp(6), dp(16), dp(6));
@@ -3707,19 +3731,19 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         verdict.setPadding(dp(10), dp(8), dp(10), dp(8));
         verdict.setBackground(makeRoundedBg("#0D1117", "#30363D", 8));
         if (r == null || r.items.isEmpty()) {
-            verdict.setText("Verificando requerimientos del dispositivo...");
+            verdict.setText(tr("Verificando requerimientos del dispositivo...", "Checking device requirements..."));
             verdict.setTextColor(Color.parseColor("#E6EDF3"));
         } else if (!r.meetsMinimumRequirements()) {
-            verdict.setText("✕ Requerimientos mínimos base no cumplidos");
+            verdict.setText(tr("✕ Requerimientos mínimos base no cumplidos", "✕ Minimum base requirements not met"));
             verdict.setTextColor(Color.parseColor("#F85149"));
         } else if (r.hasRoot) {
-            verdict.setText("✓ Dispositivo listo — Root y Sin Root (PRoot) disponibles");
+            verdict.setText(tr("✓ Dispositivo listo — Root y Sin Root (PRoot) disponibles", "✓ Device ready — Root and Rootless (PRoot) available"));
             verdict.setTextColor(Color.parseColor("#3FB950"));
         } else if (r.prootBinariesReady) {
-            verdict.setText("✓ Dispositivo listo — Modo Sin Root (PRoot) disponible");
+            verdict.setText(tr("✓ Dispositivo listo — Modo Sin Root (PRoot) disponible", "✓ Device ready — Rootless (PRoot) mode available"));
             verdict.setTextColor(Color.parseColor("#3FB950"));
         } else {
-            verdict.setText("⚠ Sin Root y sin binarios PRoot disponibles");
+            verdict.setText(tr("⚠ Sin Root y sin binarios PRoot disponibles", "⚠ No Root and no PRoot binaries available"));
             verdict.setTextColor(Color.parseColor("#D29922"));
         }
         LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
@@ -3743,10 +3767,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("🩺 Diagnóstico del sistema")
+            .setTitle(tr("🩺 Diagnóstico del sistema", "🩺 System diagnostics"))
             .setView(scroll)
-            .setPositiveButton("Cerrar", null)
-            .setNeutralButton("↻ Re-verificar", (d, w) -> {
+            .setPositiveButton(tr("Cerrar", "Close"), null)
+            .setNeutralButton(tr("↻ Re-verificar", "↻ Re-check"), (d, w) -> {
                 ChrootManager.clearSuCache();
                 runRequirementsCheckAsync(false, true);
             })
@@ -3760,7 +3784,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 || (r.phantomStatus != null && r.phantomStatus.affectedApi && !r.phantomStatus.knownMitigated);
             if (needAnyAction) {
                 TextView actTitle = new TextView(this);
-                actTitle.setText("ACCIONES RECOMENDADAS");
+                actTitle.setText(tr("ACCIONES RECOMENDADAS", "RECOMMENDED ACTIONS"));
                 actTitle.setTextColor(Color.parseColor("#8B949E"));
                 actTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
                 actTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -3768,26 +3792,26 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 content.addView(actTitle);
 
                 if (!r.ignoringBatteryOptimizations) {
-                    addChooserDialogButton(content, "🔋 Desactivar optimización de batería (Doze)", "#9E6A03", false, dlg,
+                    addChooserDialogButton(content, tr("🔋 Desactivar optimización de batería (Doze)", "🔋 Disable battery optimization (Doze)"), "#9E6A03", false, dlg,
                         this::requestIgnoreBatteryOptimizations);
                 }
                 if (!r.notificationsEnabled) {
-                    addChooserDialogButton(content, "🔔 Activar notificaciones persistentes", "#1F6FEB", true, dlg,
+                    addChooserDialogButton(content, tr("🔔 Activar notificaciones persistentes", "🔔 Enable persistent notifications"), "#1F6FEB", true, dlg,
                         () -> requestNotificationsPermissionIfNeeded(true));
                 }
                 if (!r.sharedStorageGranted) {
-                    addChooserDialogButton(content, "📁 Permitir almacenamiento compartido (/sdcard)", "#1F6FEB", true, dlg,
+                    addChooserDialogButton(content, tr("📁 Permitir almacenamiento compartido (/sdcard)", "📁 Allow shared storage (/sdcard)"), "#1F6FEB", true, dlg,
                         this::runSetupStorageFlow);
                 }
                 if (r.phantomStatus != null && r.phantomStatus.affectedApi && !r.phantomStatus.knownMitigated) {
-                    addChooserDialogButton(content, "🛡 Corregir Phantom Process Killer", "#8957E5", true, dlg,
+                    addChooserDialogButton(content, tr("🛡 Corregir Phantom Process Killer", "🛡 Fix Phantom Process Killer"), "#8957E5", true, dlg,
                         this::showPhantomKillerDialog);
                 }
                 if (!r.hasRoot) {
-                    addChooserDialogButton(content, "↻ Reintentar permisos Root (su)", "#21262D", true, dlg, () -> {
+                    addChooserDialogButton(content, tr("↻ Reintentar permisos Root (su)", "↻ Retry Root permissions (su)"), "#21262D", true, dlg, () -> {
                         ChrootManager.clearSuCache();
                         runRequirementsCheckAsync(false, true);
-                        Toast.makeText(this, "Comprobando permisos root (su)...", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, tr("Comprobando permisos root (su)...", "Checking root permissions (su)..."), Toast.LENGTH_SHORT).show();
                     });
                 }
             }
@@ -3799,7 +3823,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final boolean hasRoot = mLastReport != null && mLastReport.hasRoot;
         final boolean hasProot = mLastReport != null && mLastReport.prootBinariesReady;
         if (!hasRoot && !hasProot) {
-            Toast.makeText(this, "No hay motor Root ni PRoot disponible en este dispositivo.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("No hay motor Root ni PRoot disponible en este dispositivo.", "Neither Root nor PRoot engine is available on this device."), Toast.LENGTH_LONG).show();
             return;
         }
 
@@ -3808,13 +3832,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         TextView nameLbl = new TextView(this);
-        nameLbl.setText("Nombre del espacio:");
+        nameLbl.setText(tr("Nombre del espacio:", "Space name:"));
         nameLbl.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(nameLbl);
 
         final EditText nameEdit = new EditText(this);
         nameEdit.setSingleLine(true);
-        nameEdit.setHint("Ej: Debian 13 Trabajo, Lab Python...");
+        nameEdit.setHint(tr("Ej: Debian 13 Trabajo, Lab Python...", "e.g. Debian 13 Work, Python Lab..."));
         content.addView(nameEdit);
 
         final TextView previewTv = new TextView(this);
@@ -3825,7 +3849,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(previewTv);
 
         TextView relLbl = new TextView(this);
-        relLbl.setText("Imagen Debian:");
+        relLbl.setText(tr("Imagen Debian:", "Debian image:"));
         relLbl.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(relLbl);
 
@@ -3843,7 +3867,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(relGroup);
 
         TextView engLbl = new TextView(this);
-        engLbl.setText("Motor y almacenamiento:");
+        engLbl.setText(tr("Motor y almacenamiento:", "Engine & storage:"));
         engLbl.setTypeface(Typeface.DEFAULT_BOLD);
         engLbl.setPadding(0, dp(10), 0, dp(4));
         content.addView(engLbl);
@@ -3854,24 +3878,27 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final RadioButton rbRootImg = new RadioButton(this);
         rbRootImg.setId(View.generateViewId());
         rbRootImg.setText(hasRoot
-            ? "Root • Disco .img (ext4 sparse)\nArchivo portable aislado, fácil de clonar o eliminar."
-            : "Root • Disco .img (requiere permisos Root)");
+            ? tr("Root • Disco .img (ext4 sparse)\nArchivo portable aislado, fácil de clonar o eliminar.",
+                 "Root • Disk .img (sparse ext4)\nIsolated portable file, easy to clone or delete.")
+            : tr("Root • Disco .img (requiere permisos Root)", "Root • Disk .img (requires Root permissions)"));
         rbRootImg.setEnabled(hasRoot);
         rbRootImg.setPadding(0, dp(4), 0, dp(6));
 
         final RadioButton rbRootDir = new RadioButton(this);
         rbRootDir.setId(View.generateViewId());
         rbRootDir.setText(hasRoot
-            ? "Root • Carpeta nativa (DIR + Namespaces)\nTamaño dinámico sin límite fijo y máximo rendimiento."
-            : "Root • Carpeta nativa (requiere permisos Root)");
+            ? tr("Root • Carpeta nativa (DIR + Namespaces)\nTamaño dinámico sin límite fijo y máximo rendimiento.",
+                 "Root • Native directory (DIR + Namespaces)\nDynamic size with no fixed limit and maximum performance.")
+            : tr("Root • Carpeta nativa (requiere permisos Root)", "Root • Native directory (requires Root permissions)"));
         rbRootDir.setEnabled(hasRoot);
         rbRootDir.setPadding(0, dp(4), 0, dp(6));
 
         final RadioButton rbProot = new RadioButton(this);
         rbProot.setId(View.generateViewId());
         rbProot.setText(hasProot
-            ? "Sin Root • PRoot (espacio privado de la app)\nNo requiere root ni modifica el sistema Android."
-            : "Sin Root • PRoot (binario no disponible)");
+            ? tr("Sin Root • PRoot (espacio privado de la app)\nNo requiere root ni modifica el sistema Android.",
+                 "Rootless • PRoot (private app storage)\nRequires no root and does not modify Android.")
+            : tr("Sin Root • PRoot (binario no disponible)", "Rootless • PRoot (binary unavailable)"));
         rbProot.setEnabled(hasProot);
         rbProot.setPadding(0, dp(4), 0, dp(6));
 
@@ -3890,7 +3917,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         sizeBox.setPadding(0, dp(6), 0, dp(6));
 
         TextView sizeLbl = new TextView(this);
-        sizeLbl.setText("Capacidad máxima .img (asignación sparse):");
+        sizeLbl.setText(tr("Capacidad máxima .img (asignación sparse):", "Max .img capacity (sparse allocation):"));
         sizeLbl.setTypeface(Typeface.DEFAULT_BOLD);
         sizeBox.addView(sizeLbl);
 
@@ -3912,7 +3939,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(sizeBox);
 
         final Switch nsSwitch = new Switch(this);
-        nsSwitch.setText("Aislamiento con Namespaces Linux (PID / UTS / IPC / Mount)");
+        nsSwitch.setText(tr("Aislamiento con Namespaces Linux (PID / UTS / IPC / Mount)", "Linux Namespaces isolation (PID / UTS / IPC / Mount)"));
         nsSwitch.setChecked(true);
         nsSwitch.setPadding(0, dp(8), 0, dp(4));
         content.addView(nsSwitch);
@@ -3950,9 +3977,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         new AlertDialog.Builder(this)
-            .setTitle("+ Nuevo espacio Debian")
+            .setTitle(tr("+ Nuevo espacio Debian", "+ New Debian space"))
             .setView(scroll)
-            .setPositiveButton("Crear e instalar", (d, w) -> {
+            .setPositiveButton(tr("Crear e instalar", "Create & install"), (d, w) -> {
                 String displayName = nameEdit.getText().toString().trim();
                 String release = rb13.isChecked() ? "trixie" : "bookworm";
                 if (displayName.isEmpty()) {
@@ -3980,7 +4007,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     startContainerInstallWithProgress(spec, null, () -> runRequirementsCheckAsync(false, true));
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -3994,19 +4021,19 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final List<Runnable> actions = new ArrayList<>();
 
         if (installed && mLastReport.prootBinariesReady) {
-            labels.add("▶ Abrir terminal");
+            labels.add(tr("▶ Abrir terminal", "▶ Open terminal"));
             actions.add(() -> openNewProotSpaceSession(spec));
 
-            labels.add("🖥 Iniciar Escritorio");
+            labels.add(tr("🖥 Iniciar Escritorio", "🖥 Start Desktop"));
             actions.add(() -> launchGraphicalSpace(null, spec));
 
-            labels.add("⬆ Actualizar Debian (paquetes / versión)");
+            labels.add(tr("⬆ Actualizar Debian (paquetes / versión)", "⬆ Upgrade Debian (packages / release)"));
             actions.add(() -> showDebianUpgradeDialog(spec));
 
-            labels.add("💾 Respaldo y Restauración (.tar.gz)");
+            labels.add(tr("💾 Respaldo y Restauración (.tar.gz)", "💾 Backup & Restore (.tar.gz)"));
             actions.add(this::showBackupRestoreDialog);
 
-            labels.add("↻ Regenerar lanzador PRoot");
+            labels.add(tr("↻ Regenerar lanzador PRoot", "↻ Regenerate PRoot launcher"));
             actions.add(() -> mBgExecutor.execute(() -> {
                 try {
                     File rootfs = spec.getRootfsDir(MainActivity.this);
@@ -4017,7 +4044,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         MainActivity.this, rootfs, spec.getLauncherScript(MainActivity.this),
                         mSettings.isProotDisableSeccomp());
                     runOnUiThread(() -> Toast.makeText(
-                        MainActivity.this, "Lanzador PRoot regenerado", Toast.LENGTH_SHORT).show());
+                        MainActivity.this, tr("Lanzador PRoot regenerado", "PRoot launcher regenerated"), Toast.LENGTH_SHORT).show());
                 } catch (IOException e) {
                     runOnUiThread(() -> Toast.makeText(
                         MainActivity.this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
@@ -4027,8 +4054,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         boolean seccompOff = mSettings.isProotDisableSeccomp();
         labels.add(seccompOff
-            ? "⚙ Seccomp: Compatibilidad (PROOT_NO_SECCOMP=1) — Desactivar"
-            : "⚙ Seccomp: Normal — Activar modo compatibilidad");
+            ? tr("⚙ Seccomp: Compatibilidad (PROOT_NO_SECCOMP=1) — Desactivar", "⚙ Seccomp: Compatibility (PROOT_NO_SECCOMP=1) — Disable")
+            : tr("⚙ Seccomp: Normal — Activar modo compatibilidad", "⚙ Seccomp: Normal — Enable compatibility mode"));
         actions.add(() -> {
             final boolean nextVal = !mSettings.isProotDisableSeccomp();
             mSettings.setProotDisableSeccomp(nextVal);
@@ -4042,47 +4069,50 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 } catch (IOException ignored) {
                 }
                 runOnUiThread(() -> Toast.makeText(MainActivity.this,
-                    nextVal ? "Modo compatibilidad seccomp activado" : "Seccomp restaurado a modo normal",
+                    nextVal ? tr("Modo compatibilidad seccomp activado", "Seccomp compatibility mode enabled")
+                            : tr("Seccomp restaurado a modo normal", "Seccomp restored to normal mode"),
                     Toast.LENGTH_SHORT).show());
             });
         });
 
-        labels.add(installed ? "⬇ Reinstalar Debian desde cero" : "⬇ Instalar Debian ahora");
+        labels.add(installed ? tr("⬇ Reinstalar Debian desde cero", "⬇ Reinstall Debian from scratch") : tr("⬇ Instalar Debian ahora", "⬇ Install Debian now"));
         actions.add(() -> {
             if (installed) {
                 new AlertDialog.Builder(this)
-                    .setTitle("Reinstalar '" + spec.name + "'")
-                    .setMessage("Se sobrescribirá el contenido actual de '" + spec.name + "' (Sin Root).\n\n¿Continuar?")
-                    .setPositiveButton("Sí, reinstalar", (d, w) ->
+                    .setTitle(trf("Reinstalar '%s'", "Reinstall '%s'", spec.name))
+                    .setMessage(trf("Se sobrescribirá el contenido actual de '%s' (Sin Root).\n\n¿Continuar?",
+                        "Current contents of '%s' (Rootless) will be overwritten.\n\nContinue?", spec.name))
+                    .setPositiveButton(tr("Sí, reinstalar", "Yes, reinstall"), (d, w) ->
                         startProotSpaceInstallWithProgress(spec, () -> runRequirementsCheckAsync(false, true)))
-                    .setNegativeButton("Cancelar", null)
+                    .setNegativeButton(tr("Cancelar", "Cancel"), null)
                     .show();
             } else {
                 startProotSpaceInstallWithProgress(spec, () -> runRequirementsCheckAsync(false, true));
             }
         });
 
-        labels.add("🗑 Eliminar espacio PRoot");
+        labels.add(tr("🗑 Eliminar espacio PRoot", "🗑 Delete PRoot space"));
         actions.add(() -> new AlertDialog.Builder(this)
-            .setTitle("Eliminar '" + spec.name + "'")
-            .setMessage("Se borrarán los archivos de este espacio PRoot. No afecta ningún otro espacio ni chroot Root.")
-            .setPositiveButton("Eliminar", (d, w) -> mBgExecutor.execute(() -> {
+            .setTitle(trf("Eliminar '%s'", "Delete '%s'", spec.name))
+            .setMessage(tr("Se borrarán los archivos de este espacio PRoot. No afecta ningún otro espacio ni chroot Root.",
+                "All files in this PRoot space will be deleted. Other spaces and Root chroots are unaffected."))
+            .setPositiveButton(tr("Eliminar", "Delete"), (d, w) -> mBgExecutor.execute(() -> {
                 ProotManager.uninstallSpace(MainActivity.this, spec);
                 if (!spec.isDefaultLegacy) {
                     mSettings.removeCustomProotSpace(spec.id);
                 }
                 runOnUiThread(() -> {
-                    Toast.makeText(MainActivity.this, "Espacio '" + spec.name + "' eliminado.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, trf("Espacio '%s' eliminado.", "Space '%s' deleted.", spec.name), Toast.LENGTH_SHORT).show();
                     runRequirementsCheckAsync(false, true);
                 });
             }))
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show());
 
         new AlertDialog.Builder(this)
             .setTitle(spec.name + " [PRoot • " + spec.getReleaseDisplay() + "]")
             .setItems(labels.toArray(new String[0]), (d, idx) -> actions.get(idx).run())
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -4095,7 +4125,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         layout.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         final TextView stageTv = new TextView(this);
-        stageTv.setText("Preparando espacio PRoot '" + spec.name + "' (" + spec.getReleaseDisplay() + ")...");
+        stageTv.setText(trf("Preparando espacio PRoot '%s' (%s)...", "Preparing PRoot space '%s' (%s)...", spec.name, spec.getReleaseDisplay()));
         stageTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         stageTv.setTypeface(Typeface.DEFAULT_BOLD);
         layout.addView(stageTv);
@@ -4121,17 +4151,17 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("Instalando " + spec.name + " • " + spec.getReleaseDisplay())
+            .setTitle(trf("Instalando %s • %s", "Installing %s • %s", spec.name, spec.getReleaseDisplay()))
             .setView(layout)
             .setCancelable(false)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         dlg.setOnShowListener(d -> {
             final Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
             btn.setOnClickListener(v -> {
                 cancelled.set(true);
-                stageTv.setText("Cancelando...");
+                stageTv.setText(tr("Cancelando...", "Cancelling..."));
                 btn.setEnabled(false);
             });
         });
@@ -4167,15 +4197,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
                 btn.setEnabled(true);
                 if (res.success) {
-                    stageTv.setText("100% — ¡Espacio '" + spec.name + "' listo!");
-                    btn.setText("▶ Abrir " + spec.name);
+                    stageTv.setText(trf("100% — ¡Espacio '%s' listo!", "100% — Space '%s' is ready!", spec.name));
+                    btn.setText(tr("▶ Abrir ", "▶ Open ") + spec.name);
                     btn.setOnClickListener(v -> {
                         dlg.dismiss();
                         openNewProotSpaceSession(spec);
                     });
                 } else {
-                    stageTv.setText("Error / Cancelado: " + res.message);
-                    btn.setText("Cerrar");
+                    stageTv.setText(tr("Error / Cancelado: ", "Error / Cancelled: ") + res.message);
+                    btn.setText(tr("Cerrar", "Close"));
                     btn.setOnClickListener(v -> dlg.dismiss());
                 }
             });
@@ -4254,40 +4284,40 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         RootContainerManager.ContainerSpec active = mSettings.getActiveRootContainer();
         int totalContainers = mSettings.getAllRootContainers().size();
         StringBuilder sb = new StringBuilder();
-        sb.append("Root:     ").append(s.hasRoot ? "OK (" + s.suPath + ")" : "No detectado — usa Sin Root o concede Magisk/KSU").append('\n');
+        sb.append("Root:     ").append(s.hasRoot ? "OK (" + s.suPath + ")" : tr("No detectado — usa Sin Root o concede Magisk/KSU", "Not detected — use Rootless or grant Magisk/KSU")).append('\n');
         if (!active.isDefaultLegacy) {
-            sb.append("Activo:   ").append(active.name).append(" [").append(active.getStorageBadge()).append("]\n");
-            sb.append(active.isImageContainer() ? "Imagen:   " : "Ruta:     ")
+            sb.append(tr("Activo:   ", "Active:   ")).append(active.name).append(" [").append(active.getStorageBadge()).append("]\n");
+            sb.append(active.isImageContainer() ? tr("Imagen:   ", "Image:    ") : tr("Ruta:     ", "Path:     "))
                 .append(active.isImageContainer() ? active.imagePath : active.rootfsPath).append('\n');
         } else {
-            sb.append("Ruta:     ").append(active.rootfsPath).append('\n');
+            sb.append(tr("Ruta:     ", "Path:     ")).append(active.rootfsPath).append('\n');
             if (totalContainers > 1) {
-                sb.append("Espacios: ").append(totalContainers).append(" contenedores (activo: Sistema principal)\n");
+                sb.append(trf("Espacios: %d contenedores (activo: Sistema principal)\n", "Spaces:   %d containers (active: Main system)\n", totalContainers));
             }
         }
-        sb.append("Estado:   ").append(s.rootfsExists ? s.debianPrettyName : "No instalado");
+        sb.append(tr("Estado:   ", "Status:   ")).append(s.rootfsExists ? s.debianPrettyName : tr("No instalado", "Not installed"));
         if (!s.rootfsSizeSummary.isEmpty()) {
             sb.append(" (").append(s.rootfsSizeSummary).append(")");
         }
         sb.append('\n');
-        sb.append("Script:   ").append(s.entryScriptExists ? "OK (" + active.entryScriptPath + ")" : "Se creará al instalar").append('\n');
-        sb.append("Montajes: ").append(s.activeMounts.isEmpty() ? "0 activos" : s.activeMounts.size() + " activos");
+        sb.append("Script:   ").append(s.entryScriptExists ? "OK (" + active.entryScriptPath + ")" : tr("Se creará al instalar", "Will be created on install")).append('\n');
+        sb.append(tr("Montajes: ", "Mounts:   ")).append(s.activeMounts.isEmpty() ? tr("0 activos", "0 active") : s.activeMounts.size() + tr(" activos", " active"));
         return sb.toString();
     }
 
     private String formatProotCardSummary(SystemRequirements.Report r) {
         ProotManager.ProotStatus p = r.prootStatus;
         StringBuilder sb = new StringBuilder();
-        sb.append("Motor:    ").append(p.binariesAvailable
+        sb.append(tr("Motor:    ", "Engine:   ")).append(p.binariesAvailable
             ? ("OK (" + (p.prootVersion.isEmpty() ? "PRoot" : p.prootVersion) + ")")
-            : "Falta binario libproot.so").append('\n');
-        sb.append("Ruta:     ").append(p.rootfsPath.isEmpty() ? ProotManager.getRootfsDir(this).getAbsolutePath() : p.rootfsPath).append('\n');
-        sb.append("Estado:   ").append(p.rootfsExists ? p.debianPrettyName : "No instalado");
+            : tr("Falta binario libproot.so", "Missing libproot.so binary")).append('\n');
+        sb.append(tr("Ruta:     ", "Path:     ")).append(p.rootfsPath.isEmpty() ? ProotManager.getRootfsDir(this).getAbsolutePath() : p.rootfsPath).append('\n');
+        sb.append(tr("Estado:   ", "Status:   ")).append(p.rootfsExists ? p.debianPrettyName : tr("No instalado", "Not installed"));
         if (!p.rootfsSizeSummary.isEmpty()) {
             sb.append(" (").append(p.rootfsSizeSummary).append(")");
         }
         sb.append('\n');
-        sb.append("Seccomp:  ").append(mSettings.isProotDisableSeccomp() ? "Compatibilidad (PROOT_NO_SECCOMP=1)" : "Normal");
+        sb.append("Seccomp:  ").append(mSettings.isProotDisableSeccomp() ? tr("Compatibilidad (PROOT_NO_SECCOMP=1)", "Compatibility (PROOT_NO_SECCOMP=1)") : "Normal");
         return sb.toString();
     }
 
@@ -4306,22 +4336,22 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             mChrootPill.setText("⌂ Debian");
             mChrootPill.setBackground(makePillBg("#1F6FEB"));
         } else if (!r.hasRoot) {
-            mChrootPill.setText("⌂ Inicio");
+            mChrootPill.setText(tr("⌂ Inicio", "⌂ Home"));
             mChrootPill.setBackground(makePillBg("#9E6A03"));
         } else {
-            mChrootPill.setText("⌂ Inicio");
+            mChrootPill.setText(tr("⌂ Inicio", "⌂ Home"));
             mChrootPill.setBackground(makePillBg("#D70A53"));
         }
 
         if (mDrawerChrootSummary != null) {
             if (installedCount > 1) {
-                mDrawerChrootSummary.setText(installedCount + " espacios Debian • Rust");
+                mDrawerChrootSummary.setText(trf("%d espacios Debian • Rust", "%d Debian spaces • Rust", installedCount));
             } else if (rootSt.rootfsExists && rootSt.hasRoot) {
                 mDrawerChrootSummary.setText(DebianUpgradeManager.shortDisplayName(rootSt.debianPrettyName) + " (Root) • Rust");
             } else if (prootSt.rootfsExists) {
                 mDrawerChrootSummary.setText(DebianUpgradeManager.shortDisplayName(prootSt.debianPrettyName) + " (PRoot) • Rust");
             } else {
-                mDrawerChrootSummary.setText("Rust Hybrid • Sin espacios");
+                mDrawerChrootSummary.setText(tr("Rust Hybrid • Sin espacios", "Rust Hybrid • No spaces"));
             }
         }
     }
@@ -4364,21 +4394,22 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         if (labels.isEmpty()) {
-            Toast.makeText(this, "Crea primero un espacio Debian para instalar escritorio.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("Crea primero un espacio Debian para instalar escritorio.", "Create a Debian space first to install a desktop."), Toast.LENGTH_LONG).show();
             return;
         }
         if (labels.size() == 1) {
             new AlertDialog.Builder(this)
-                .setTitle("Instalar Escritorio " + deskName)
-                .setMessage("Se instalarán " + deskName + " y TigerVNC en " + labels.get(0) + " usando apt-get (~350–600 MB).")
-                .setPositiveButton("Instalar ahora", (d, w) -> actions.get(0).run())
-                .setNegativeButton("Cancelar", null)
+                .setTitle(tr("Instalar Escritorio ", "Install Desktop ") + deskName)
+                .setMessage(trf("Se instalarán %s y TigerVNC en %s usando apt-get (~350–600 MB).",
+                    "%s and TigerVNC will be installed in %s using apt-get (~350–600 MB).", deskName, labels.get(0)))
+                .setPositiveButton(tr("Instalar ahora", "Install now"), (d, w) -> actions.get(0).run())
+                .setNegativeButton(tr("Cancelar", "Cancel"), null)
                 .show();
         } else {
             new AlertDialog.Builder(this)
-                .setTitle("¿En qué espacio instalar " + deskName + "?")
+                .setTitle(trf("¿En qué espacio instalar %s?", "Which space should %s be installed in?", deskName))
                 .setItems(labels.toArray(new String[0]), (d, idx) -> actions.get(idx).run())
-                .setNegativeButton("Cancelar", null)
+                .setNegativeButton(tr("Cancelar", "Cancel"), null)
                 .show();
         }
     }
@@ -4395,11 +4426,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (!mLastReport.hasRoot) {
             ChrootManager.clearSuCache();
             runRequirementsCheckAsync(false, true);
-            Toast.makeText(this, "Comprobando permisos root (su)...", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Comprobando permisos root (su)...", "Checking root permissions (su)..."), Toast.LENGTH_SHORT).show();
             return;
         }
         if (!mLastReport.meetsMinimumRequirements()) {
-            Toast.makeText(this, "El dispositivo no cumple los requisitos mínimos base.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("El dispositivo no cumple los requisitos mínimos base.", "Device does not meet minimum base requirements."), Toast.LENGTH_LONG).show();
             return;
         }
         RootContainerManager.ContainerSpec activeRoot = mSettings.getActiveRootContainer();
@@ -4421,11 +4452,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             return;
         }
         if (!mLastReport.prootBinariesReady) {
-            Toast.makeText(this, "Motor PRoot no disponible en esta arquitectura.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("Motor PRoot no disponible en esta arquitectura.", "PRoot engine is unavailable on this architecture."), Toast.LENGTH_LONG).show();
             return;
         }
         if (!mLastReport.meetsMinimumRequirements()) {
-            Toast.makeText(this, "El dispositivo no cumple los requisitos mínimos base.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("El dispositivo no cumple los requisitos mínimos base.", "Device does not meet minimum base requirements."), Toast.LENGTH_LONG).show();
             return;
         }
         confirmStorageAndStartInstall(false, TerminalSettings.DEFAULT_DEBIAN_RELEASE, null, null);
@@ -4439,11 +4470,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     ) {
         if (!mLastReport.hasEnoughStorageForInstall()) {
             new AlertDialog.Builder(this)
-                .setTitle("Espacio libre reducido")
-                .setMessage("Solo hay " + mLastReport.freeStorageMb + " MB libres y se recomiendan al menos "
-                    + SystemRequirements.MIN_STORAGE_FOR_INSTALL_MB + " MB para descargar y extraer Debian 12.\n\n¿Deseas intentarlo igualmente?")
-                .setPositiveButton("Continuar", (d, w) -> startInstallWithProgress(isRootMode, release, chrootPath, scriptPath))
-                .setNegativeButton("Cancelar", null)
+                .setTitle(tr("Espacio libre reducido", "Low free storage"))
+                .setMessage(trf("Solo hay %d MB libres y se recomiendan al menos %d MB para descargar y extraer Debian 12.\n\n¿Deseas intentarlo igualmente?",
+                    "Only %d MB free; at least %d MB is recommended to download and extract Debian 12.\n\nTry anyway?",
+                    mLastReport.freeStorageMb, SystemRequirements.MIN_STORAGE_FOR_INSTALL_MB))
+                .setPositiveButton(tr("Continuar", "Continue"), (d, w) -> startInstallWithProgress(isRootMode, release, chrootPath, scriptPath))
+                .setNegativeButton(tr("Cancelar", "Cancel"), null)
                 .show();
             return;
         }
@@ -4465,14 +4497,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(statusBox);
 
         TextView verLabel = new TextView(this);
-        verLabel.setText("Versión Debian (para nuevas instalaciones):");
+        verLabel.setText(tr("Versión Debian (para nuevas instalaciones):", "Debian version (for new installs):"));
         verLabel.setPadding(0, dp(12), 0, dp(4));
         content.addView(verLabel);
 
         final RadioGroup releaseGroup = new RadioGroup(this);
         releaseGroup.setOrientation(LinearLayout.HORIZONTAL);
         final RadioButton rbBookworm = new RadioButton(this);
-        rbBookworm.setText("Debian 12 (Recomendada)");
+        rbBookworm.setText(tr("Debian 12 (Recomendada)", "Debian 12 (Recommended)"));
         rbBookworm.setId(View.generateViewId());
         final RadioButton rbTrixie = new RadioButton(this);
         rbTrixie.setText("Debian 13 (Trixie)");
@@ -4487,7 +4519,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(releaseGroup);
 
         TextView chrootLbl = new TextView(this);
-        chrootLbl.setText("Ruta del chroot:");
+        chrootLbl.setText(tr("Ruta del chroot:", "Chroot path:"));
         chrootLbl.setPadding(0, dp(10), 0, dp(2));
         content.addView(chrootLbl);
 
@@ -4498,7 +4530,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(chrootEdit);
 
         TextView scriptLbl = new TextView(this);
-        scriptLbl.setText("Ruta del script de entrada:");
+        scriptLbl.setText(tr("Ruta del script de entrada:", "Entry script path:"));
         scriptLbl.setPadding(0, dp(8), 0, dp(2));
         content.addView(scriptLbl);
 
@@ -4512,14 +4544,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         final AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("Gestión Camino 1 (Con Root)")
+            .setTitle(tr("Gestión Camino 1 (Con Root)", "Path 1 Management (Root)"))
             .setView(scroll)
-            .setPositiveButton("Instalar / Reinstalar", null)
-            .setNeutralButton("Más acciones", null)
-            .setNegativeButton("Cerrar", null)
+            .setPositiveButton(tr("Instalar / Reinstalar", "Install / Reinstall"), null)
+            .setNeutralButton(tr("Más acciones", "More actions"), null)
+            .setNegativeButton(tr("Cerrar", "Close"), null)
             .create();
 
-        Button containersQuickBtn = makeActionButton("📦 Gestor de Contenedores Root (múltiples espacios)", "#238636", v -> {
+        Button containersQuickBtn = makeActionButton(tr("📦 Gestor de Contenedores Root (múltiples espacios)", "📦 Root Container Manager (multiple spaces)"), "#238636", v -> {
             dialog.dismiss();
             showRootContainersDialog();
         });
@@ -4529,7 +4561,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(containersQuickBtn, 1, cntQLp);
 
         if (mLastReport.rootStatus.rootfsExists && mLastReport.hasRoot) {
-            Button upgradeRootBtn = makeActionButton("⬆ Actualizar Debian (paquetes / versión)", "#1F6FEB", v -> {
+            Button upgradeRootBtn = makeActionButton(tr("⬆ Actualizar Debian (paquetes / versión)", "⬆ Upgrade Debian (packages / release)"), "#1F6FEB", v -> {
                 mSettings.setChrootPath(chrootEdit.getText().toString());
                 mSettings.setEntryScriptPath(scriptEdit.getText().toString());
                 dialog.dismiss();
@@ -4566,20 +4598,23 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         installBtn.setEnabled(true);
                         if (!targetStatus.hasRoot) {
                             Toast.makeText(MainActivity.this,
-                                "No se detectó acceso root (su). Concede permiso o usa Camino 2 (Sin Root).",
+                                tr("No se detectó acceso root (su). Concede permiso o usa Camino 2 (Sin Root).",
+                                   "No root access (su) detected. Grant permission or use Path 2 (Rootless)."),
                                 Toast.LENGTH_LONG).show();
                             return;
                         }
                         if (targetStatus.rootfsExists) {
                             new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("Chroot existente detectado")
-                                .setMessage("Ya existe una instalación en " + fChroot + " (" + targetStatus.debianPrettyName
-                                    + ").\n\n¿Seguro que quieres descargar y extraer encima? Tus archivos en esa ruta podrían sobrescribirse.")
-                                .setPositiveButton("Sí, reinstalar", (d2, w2) -> {
+                                .setTitle(tr("Chroot existente detectado", "Existing chroot detected"))
+                                .setMessage(trf(
+                                    "Ya existe una instalación en %s (%s).\n\n¿Seguro que quieres descargar y extraer encima? Tus archivos en esa ruta podrían sobrescribirse.",
+                                    "An installation already exists at %s (%s).\n\nAre you sure you want to download and extract over it? Files at that path may be overwritten.",
+                                    fChroot, targetStatus.debianPrettyName))
+                                .setPositiveButton(tr("Sí, reinstalar", "Yes, reinstall"), (d2, w2) -> {
                                     dialog.dismiss();
                                     confirmStorageAndStartInstall(true, release, fChroot, fScript);
                                 })
-                                .setNegativeButton("Cancelar", null)
+                                .setNegativeButton(tr("Cancelar", "Cancel"), null)
                                 .show();
                         } else {
                             dialog.dismiss();
@@ -4596,16 +4631,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 final String fScript = mSettings.getEntryScriptPath();
 
                 String[] opts = {
-                    "⬆ Actualizar Debian (paquetes / versión)",
-                    "Guardar rutas y actualizar estado",
-                    "Abrir sesión Debian (Root)",
-                    "Abrir Shell Android (su)",
-                    "Desmontar montajes del chroot",
-                    "Regenerar script " + fScript + " (con backup)",
-                    "Respaldar /root (Chroot) a .tar.gz"
+                    tr("⬆ Actualizar Debian (paquetes / versión)", "⬆ Upgrade Debian (packages / release)"),
+                    tr("Guardar rutas y actualizar estado", "Save paths & refresh status"),
+                    tr("Abrir sesión Debian (Root)", "Open Debian session (Root)"),
+                    tr("Abrir Shell Android (su)", "Open Android Shell (su)"),
+                    tr("Desmontar montajes del chroot", "Unmount chroot mounts"),
+                    trf("Regenerar script %s (con backup)", "Regenerate script %s (with backup)", fScript),
+                    tr("Respaldar /root (Chroot) a .tar.gz", "Backup /root (Chroot) to .tar.gz")
                 };
                 new AlertDialog.Builder(MainActivity.this)
-                    .setTitle("Acciones Chroot Root")
+                    .setTitle(tr("Acciones Chroot Root", "Root Chroot Actions"))
                     .setItems(opts, (d2, idx) -> {
                         if (idx == 0) {
                             dialog.dismiss();
@@ -4636,7 +4671,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                     renderDashboardReport(mLastReport);
                                     statusBox.setText(formatRootCardSummary(mLastReport));
                                     Toast.makeText(MainActivity.this,
-                                        res.isOk() ? "Chroot desmontado" : "Aviso: " + res.stderr,
+                                        res.isOk() ? tr("Chroot desmontado", "Chroot unmounted") : tr("Aviso: ", "Warning: ") + res.stderr,
                                         Toast.LENGTH_SHORT).show();
                                 });
                             });
@@ -4649,7 +4684,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                     renderDashboardReport(mLastReport);
                                     statusBox.setText(formatRootCardSummary(mLastReport));
                                     Toast.makeText(MainActivity.this,
-                                        res.isOk() ? "Script actualizado (backup creado si existía)" : "Error: " + res.stderr,
+                                        res.isOk() ? tr("Script actualizado (backup creado si existía)", "Script updated (backup created if existed)") : "Error: " + res.stderr,
                                         Toast.LENGTH_LONG).show();
                                 });
                             });
@@ -4675,7 +4710,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         rootLayout.setPadding(dp(14), dp(12), dp(14), dp(8));
 
         TextView introTv = new TextView(this);
-        introTv.setText("Crea múltiples espacios Debian aislados con Namespaces Linux (PID/UTS/IPC/Mount) en directorio nativo o empaquetados en archivo .img ext4 sparse. Tu sistema principal nunca se modifica.");
+        introTv.setText(tr(
+            "Crea múltiples espacios Debian aislados con Namespaces Linux (PID/UTS/IPC/Mount) en directorio nativo o empaquetados en archivo .img ext4 sparse. Tu sistema principal nunca se modifica.",
+            "Create multiple isolated Debian spaces with Linux Namespaces (PID/UTS/IPC/Mount) in a native directory or packed in a sparse ext4 .img file. Your main system is never modified."));
         introTv.setTextColor(Color.parseColor("#8B949E"));
         introTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         introTv.setPadding(0, 0, 0, dp(10));
@@ -4683,7 +4720,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         if (!mLastReport.hasRoot) {
             TextView noRootBanner = new TextView(this);
-            noRootBanner.setText("⚠ Acceso root no detectado todavía. Concede permisos en Magisk / KernelSU para crear, clonar o abrir contenedores.");
+            noRootBanner.setText(tr(
+                "⚠ Acceso root no detectado todavía. Concede permisos en Magisk / KernelSU para crear, clonar o abrir contenedores.",
+                "⚠ Root access not detected yet. Grant permissions in Magisk / KernelSU to create, clone, or open containers."));
             noRootBanner.setTextColor(Color.parseColor("#D29922"));
             noRootBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             noRootBanner.setBackground(makeRoundedBg("#161B22", "#9E6A03", 6));
@@ -4704,16 +4743,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final AlertDialog[] dlgRef = new AlertDialog[1];
         final Runnable[] refreshHolder = new Runnable[1];
 
-        Button newBtn = makeActionButton("+ Nuevo contenedor", "#238636", v -> {
+        Button newBtn = makeActionButton(tr("+ Nuevo contenedor", "+ New container"), "#238636", v -> {
             if (!mLastReport.hasRoot) {
-                Toast.makeText(this, "Se requiere acceso root (Magisk / KernelSU) para crear contenedores.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, tr("Se requiere acceso root (Magisk / KernelSU) para crear contenedores.", "Root access (Magisk / KernelSU) is required to create containers."), Toast.LENGTH_LONG).show();
                 return;
             }
             showCreateContainerDialog(dlgRef[0], () -> {
                 if (refreshHolder[0] != null) refreshHolder[0].run();
             });
         });
-        Button refreshBtn = makeActionButton("↻ Actualizar", "#21262D", v -> {
+        Button refreshBtn = makeActionButton(tr("↻ Actualizar", "↻ Refresh"), "#21262D", v -> {
             if (refreshHolder[0] != null) refreshHolder[0].run();
         });
         toolbar.addView(newBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -4729,16 +4768,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(rootLayout);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("📦 Contenedores Root")
+            .setTitle(tr("📦 Contenedores Root", "📦 Root Containers"))
             .setView(scroll)
-            .setNegativeButton("Cerrar", null)
+            .setNegativeButton(tr("Cerrar", "Close"), null)
             .create();
         dlgRef[0] = dialog;
 
         refreshHolder[0] = () -> {
             listContainer.removeAllViews();
             TextView loadingTv = new TextView(this);
-            loadingTv.setText("Inspeccionando contenedores...");
+            loadingTv.setText(tr("Inspeccionando contenedores...", "Inspecting containers..."));
             loadingTv.setTextColor(Color.parseColor("#8B949E"));
             loadingTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             loadingTv.setPadding(dp(4), dp(8), dp(4), dp(8));
@@ -4821,13 +4860,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         String stateStr;
         if (!mLastReport.hasRoot) {
-            stateStr = "Pendiente de permiso root";
+            stateStr = tr("Pendiente de permiso root", "Waiting for root permission");
         } else if (!st.exists) {
-            stateStr = "✕ Sin instalar";
+            stateStr = tr("✕ Sin instalar", "✕ Not installed");
         } else if (st.rootfsMounted || st.activeSessionsCount > 0) {
-            stateStr = "● Montado" + (st.activeSessionsCount > 0 ? " (" + st.activeSessionsCount + " ses.)" : "");
+            stateStr = tr("● Montado", "● Mounted") + (st.activeSessionsCount > 0 ? " (" + st.activeSessionsCount + " ses.)" : "");
         } else {
-            stateStr = "○ Listo (detenido)";
+            stateStr = tr("○ Listo (detenido)", "○ Ready (stopped)");
         }
 
         String sysStr = !st.debianPrettyName.isEmpty()
@@ -4840,13 +4879,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         StringBuilder sb = new StringBuilder();
         sb.append("ID:      ").append(spec.id).append("  •  ").append(stateStr).append('\n');
-        sb.append("Sistema: ").append(sysStr).append('\n');
-        sb.append(spec.isImageContainer() ? "Imagen:  " : "Ruta:    ").append(locStr).append(sizePart);
+        sb.append(tr("Sistema: ", "System:  ")).append(sysStr).append('\n');
+        sb.append(spec.isImageContainer() ? tr("Imagen:  ", "Image:   ") : tr("Ruta:    ", "Path:    ")).append(locStr).append(sizePart);
         if (!st.loopDevice.isEmpty()) {
             sb.append('\n').append("Loop:    ").append(st.loopDevice);
         }
         if (st.activeMountsCount > 0) {
-            sb.append('\n').append("Montajes: ").append(st.activeMountsCount).append(" activos");
+            sb.append('\n').append(tr("Montajes: ", "Mounts:  ")).append(st.activeMountsCount).append(tr(" activos", " active"));
         }
         infoTv.setText(sb.toString());
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
@@ -4862,20 +4901,20 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         Button openBtn;
         if (st.exists || !mLastReport.hasRoot) {
-            openBtn = makeActionButton("▶ Abrir", "#D70A53", v -> {
+            openBtn = makeActionButton(tr("▶ Abrir", "▶ Open"), "#D70A53", v -> {
                 if (!mLastReport.hasRoot) {
-                    Toast.makeText(this, "Concede permisos root (Magisk / KernelSU) primero.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, tr("Concede permisos root (Magisk / KernelSU) primero.", "Grant root permissions (Magisk / KernelSU) first."), Toast.LENGTH_LONG).show();
                     return;
                 }
                 if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
                 openNewRootContainerSession(spec);
             });
         } else {
-            openBtn = makeActionButton("⬇ Instalar Debian", "#238636", v ->
+            openBtn = makeActionButton(tr("⬇ Instalar Debian", "⬇ Install Debian"), "#238636", v ->
                 startContainerInstallWithProgress(spec, parentDialog, onRefresh));
         }
 
-        Button actionsBtn = makeActionButton("⚙ Acciones", "#21262D", v ->
+        Button actionsBtn = makeActionButton(tr("⚙ Acciones", "⚙ Actions"), "#21262D", v ->
             showContainerActionsDialog(spec, st, isActive, parentDialog, onRefresh));
 
         btnRow.addView(openBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -4898,7 +4937,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final List<Runnable> actions = new ArrayList<>();
 
         if (mLastReport.hasRoot && st.exists) {
-            labels.add("▶ Abrir terminal en '" + spec.name + "'");
+            labels.add(trf("▶ Abrir terminal en '%s'", "▶ Open terminal in '%s'", spec.name));
             actions.add(() -> {
                 if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
                 openNewRootContainerSession(spec);
@@ -4906,40 +4945,40 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         if (!isActive) {
-            labels.add("★ Usar como contenedor activo en Camino 1");
+            labels.add(tr("★ Usar como contenedor activo en Camino 1", "★ Set as active Path 1 container"));
             actions.add(() -> {
                 mSettings.setActiveRootContainerId(spec.id);
                 ChrootManager.invalidateStatusCache();
                 runRequirementsCheckAsync(false, true);
                 if (onRefresh != null) onRefresh.run();
-                Toast.makeText(this, "Contenedor activo: " + spec.name, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, tr("Contenedor activo: ", "Active container: ") + spec.name, Toast.LENGTH_SHORT).show();
             });
         }
 
         if (mLastReport.hasRoot && st.exists) {
-            labels.add("⬆ Actualizar Debian (paquetes / versión)");
+            labels.add(tr("⬆ Actualizar Debian (paquetes / versión)", "⬆ Upgrade Debian (packages / release)"));
             actions.add(() -> {
                 if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
                 showDebianUpgradeDialog(true, spec);
             });
 
-            labels.add("📋 Clonar contenedor (a DIR o .img)");
+            labels.add(tr("📋 Clonar contenedor (a DIR o .img)", "📋 Clone container (to DIR or .img)"));
             actions.add(() -> showCloneContainerDialog(spec, onRefresh));
         }
 
         if (mLastReport.hasRoot && spec.isImageContainer() && st.exists) {
-            labels.add("📐 Ampliar imagen .img (" + RootContainerManager.formatSizeMb(spec.imageSizeMb) + ")");
+            labels.add(trf("📐 Ampliar imagen .img (%s)", "📐 Expand .img image (%s)", RootContainerManager.formatSizeMb(spec.imageSizeMb)));
             actions.add(() -> showResizeContainerDialog(spec, onRefresh));
         }
 
         if (mLastReport.hasRoot && (st.rootfsMounted || st.activeMountsCount > 0)) {
-            labels.add("⏹ Desmontar / Detener contenedor");
+            labels.add(tr("⏹ Desmontar / Detener contenedor", "⏹ Unmount / Stop container"));
             actions.add(() -> runContainerOpWithProgress(
-                "Desmontando '" + spec.name + "'...",
+                trf("Desmontando '%s'...", "Unmounting '%s'...", spec.name),
                 () -> RootContainerManager.unmountContainer(spec),
                 res -> {
                     Toast.makeText(this,
-                        res.isOk() ? "Contenedor desmontado." : "Error: " + (res.stderr.isEmpty() ? res.stdout : res.stderr),
+                        res.isOk() ? tr("Contenedor desmontado.", "Container unmounted.") : "Error: " + (res.stderr.isEmpty() ? res.stdout : res.stderr),
                         Toast.LENGTH_LONG).show();
                     runRequirementsCheckAsync(false, true);
                     if (onRefresh != null) onRefresh.run();
@@ -4948,13 +4987,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         if (mLastReport.hasRoot && !spec.isDefaultLegacy && st.exists) {
-            labels.add("↻ Regenerar lanzador (enter.sh)");
+            labels.add(tr("↻ Regenerar lanzador (enter.sh)", "↻ Regenerate launcher (enter.sh)"));
             actions.add(() -> runContainerOpWithProgress(
-                "Actualizando script de arranque...",
+                tr("Actualizando script de arranque...", "Updating startup script..."),
                 () -> RootContainerManager.installContainerEntryScript(spec),
                 res -> {
                     Toast.makeText(this,
-                        res.isOk() ? "Lanzador actualizado." : "Error: " + res.stderr,
+                        res.isOk() ? tr("Lanzador actualizado.", "Launcher updated.") : "Error: " + res.stderr,
                         Toast.LENGTH_LONG).show();
                     if (onRefresh != null) onRefresh.run();
                 }
@@ -4962,33 +5001,34 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         if (mLastReport.hasRoot && !spec.isDefaultLegacy) {
-            labels.add(st.exists ? "⬇ Reinstalar Debian desde cero" : "⬇ Instalar Debian ahora");
+            labels.add(st.exists ? tr("⬇ Reinstalar Debian desde cero", "⬇ Reinstall Debian from scratch") : tr("⬇ Instalar Debian ahora", "⬇ Install Debian now"));
             actions.add(() -> {
                 if (st.exists) {
                     new AlertDialog.Builder(this)
-                        .setTitle("Reinstalar '" + spec.name + "'")
-                        .setMessage("Esto sobrescribirá el contenido actual de '" + spec.name + "'.\n\n¿Continuar?")
-                        .setPositiveButton("Sí, reinstalar", (d, w) -> startContainerInstallWithProgress(spec, parentDialog, onRefresh))
-                        .setNegativeButton("Cancelar", null)
+                        .setTitle(trf("Reinstalar '%s'", "Reinstall '%s'", spec.name))
+                        .setMessage(trf("Esto sobrescribirá el contenido actual de '%s'.\n\n¿Continuar?",
+                            "This will overwrite the current contents of '%s'.\n\nContinue?", spec.name))
+                        .setPositiveButton(tr("Sí, reinstalar", "Yes, reinstall"), (d, w) -> startContainerInstallWithProgress(spec, parentDialog, onRefresh))
+                        .setNegativeButton(tr("Cancelar", "Cancel"), null)
                         .show();
                 } else {
                     startContainerInstallWithProgress(spec, parentDialog, onRefresh);
                 }
             });
 
-            labels.add("🗑 Eliminar contenedor");
+            labels.add(tr("🗑 Eliminar contenedor", "🗑 Delete container"));
             actions.add(() -> confirmDeleteContainer(spec, onRefresh));
         }
 
         if (labels.isEmpty()) {
-            Toast.makeText(this, "No hay acciones disponibles sin acceso root.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("No hay acciones disponibles sin acceso root.", "No actions available without root access."), Toast.LENGTH_SHORT).show();
             return;
         }
 
         new AlertDialog.Builder(this)
             .setTitle(spec.name + " [" + spec.getStorageBadge() + "]")
             .setItems(labels.toArray(new String[0]), (d, idx) -> actions.get(idx).run())
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -4998,13 +5038,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         TextView nameLbl = new TextView(this);
-        nameLbl.setText("Nombre del contenedor:");
+        nameLbl.setText(tr("Nombre del contenedor:", "Container name:"));
         nameLbl.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(nameLbl);
 
         final EditText nameEdit = new EditText(this);
         nameEdit.setSingleLine(true);
-        nameEdit.setHint("Ej: Debian 13 Lab, Pruebas Docker...");
+        nameEdit.setHint(tr("Ej: Debian 13 Lab, Pruebas Docker...", "e.g. Debian 13 Lab, Docker Tests..."));
         content.addView(nameEdit);
 
         final TextView previewTv = new TextView(this);
@@ -5015,7 +5055,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(previewTv);
 
         TextView relLbl = new TextView(this);
-        relLbl.setText("Versión Debian:");
+        relLbl.setText(tr("Versión Debian:", "Debian release:"));
         relLbl.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(relLbl);
 
@@ -5033,7 +5073,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(relGroup);
 
         TextView fmtLbl = new TextView(this);
-        fmtLbl.setText("Formato de almacenamiento:");
+        fmtLbl.setText(tr("Formato de almacenamiento:", "Storage format:"));
         fmtLbl.setTypeface(Typeface.DEFAULT_BOLD);
         fmtLbl.setPadding(0, dp(10), 0, dp(4));
         content.addView(fmtLbl);
@@ -5042,11 +5082,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         fmtGroup.setOrientation(LinearLayout.VERTICAL);
         final RadioButton rbImg = new RadioButton(this);
         rbImg.setId(View.generateViewId());
-        rbImg.setText("Imagen empaquetada .img (ext4 sparse)\n1 archivo portable, fácil de clonar/borrar; solo ocupa el espacio real usado.");
+        rbImg.setText(tr("Imagen empaquetada .img (ext4 sparse)\n1 archivo portable, fácil de clonar/borrar; solo ocupa el espacio real usado.",
+            "Packed .img image (sparse ext4)\n1 portable file, easy to clone/delete; only uses actual occupied space."));
         rbImg.setPadding(0, dp(4), 0, dp(6));
         final RadioButton rbDir = new RadioButton(this);
         rbDir.setId(View.generateViewId());
-        rbDir.setText("Directorio nativo aislado (Namespaces)\nTamaño dinámico sin límite fijo y máximo rendimiento.");
+        rbDir.setText(tr("Directorio nativo aislado (Namespaces)\nTamaño dinámico sin límite fijo y máximo rendimiento.",
+            "Isolated native directory (Namespaces)\nDynamic size with no fixed limit and maximum performance."));
         rbDir.setPadding(0, dp(4), 0, dp(6));
         fmtGroup.addView(rbImg);
         fmtGroup.addView(rbDir);
@@ -5058,7 +5100,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         sizeBox.setPadding(0, dp(6), 0, dp(6));
 
         TextView sizeLbl = new TextView(this);
-        sizeLbl.setText("Capacidad máxima de la imagen .img (asignación sparse):");
+        sizeLbl.setText(tr("Capacidad máxima de la imagen .img (asignación sparse):", "Max .img capacity (sparse allocation):"));
         sizeLbl.setTypeface(Typeface.DEFAULT_BOLD);
         sizeBox.addView(sizeLbl);
 
@@ -5080,13 +5122,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(sizeBox);
 
         final Switch nsSwitch = new Switch(this);
-        nsSwitch.setText("Aislamiento con Namespaces Linux (PID / UTS / IPC / Mount)");
+        nsSwitch.setText(tr("Aislamiento con Namespaces Linux (PID / UTS / IPC / Mount)", "Linux Namespaces isolation (PID / UTS / IPC / Mount)"));
         nsSwitch.setChecked(true);
         nsSwitch.setPadding(0, dp(8), 0, dp(4));
         content.addView(nsSwitch);
 
         final Switch activeSwitch = new Switch(this);
-        activeSwitch.setText("Activar como contenedor principal en Camino 1");
+        activeSwitch.setText(tr("Activar como contenedor principal en Camino 1", "Set as primary Path 1 container"));
         activeSwitch.setChecked(false);
         activeSwitch.setPadding(0, dp(4), 0, dp(4));
         content.addView(activeSwitch);
@@ -5114,9 +5156,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         new AlertDialog.Builder(this)
-            .setTitle("+ Nuevo Contenedor Root")
+            .setTitle(tr("+ Nuevo Contenedor Root", "+ New Root Container"))
             .setView(scroll)
-            .setPositiveButton("Crear e instalar", (d, w) -> {
+            .setPositiveButton(tr("Crear e instalar", "Create & install"), (d, w) -> {
                 String displayName = nameEdit.getText().toString().trim();
                 if (displayName.isEmpty()) {
                     displayName = rb13.isChecked() ? "Debian 13 Lab" : "Debian 12 Lab";
@@ -5139,7 +5181,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 }
                 startContainerInstallWithProgress(spec, parentDialog, onCreated);
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -5153,7 +5195,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         layout.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         final TextView stageTv = new TextView(this);
-        stageTv.setText("Preparando contenedor '" + spec.name + "' (" + spec.getStorageBadge() + ")...");
+        stageTv.setText(trf("Preparando contenedor '%s' (%s)...", "Preparing container '%s' (%s)...", spec.name, spec.getStorageBadge()));
         stageTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         stageTv.setTypeface(Typeface.DEFAULT_BOLD);
         layout.addView(stageTv);
@@ -5179,17 +5221,17 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("Instalando " + spec.name + " • Debian " + spec.release)
+            .setTitle(trf("Instalando %s • Debian %s", "Installing %s • Debian %s", spec.name, spec.release))
             .setView(layout)
             .setCancelable(false)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         dlg.setOnShowListener(d -> {
             final Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
             btn.setOnClickListener(v -> {
                 cancelled.set(true);
-                stageTv.setText("Cancelando...");
+                stageTv.setText(tr("Cancelando...", "Cancelling..."));
                 btn.setEnabled(false);
             });
         });
@@ -5226,8 +5268,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
                 btn.setEnabled(true);
                 if (res.success) {
-                    stageTv.setText("100% — ¡Contenedor '" + spec.name + "' listo!");
-                    btn.setText("▶ Abrir " + spec.name);
+                    stageTv.setText(trf("100% — ¡Contenedor '%s' listo!", "100% — Container '%s' is ready!", spec.name));
+                    btn.setText(tr("▶ Abrir ", "▶ Open ") + spec.name);
                     btn.setOnClickListener(v -> {
                         dlg.dismiss();
                         if (parentDialog != null && parentDialog.isShowing()) {
@@ -5236,8 +5278,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         openNewRootContainerSession(spec);
                     });
                 } else {
-                    stageTv.setText("Error / Cancelado: " + res.message);
-                    btn.setText("Cerrar");
+                    stageTv.setText(tr("Error / Cancelado: ", "Error / Cancelled: ") + res.message);
+                    btn.setText(tr("Cerrar", "Close"));
                     btn.setOnClickListener(v -> dlg.dismiss());
                 }
             });
@@ -5253,8 +5295,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         TextView descTv = new TextView(this);
-        descTv.setText("Clonar '" + src.name + "' (" + src.getStorageBadge()
-            + ") a un nuevo contenedor aislado. Puedes conservar el formato o empaquetarlo en .img ext4 sparse.");
+        descTv.setText(trf(
+            "Clonar '%s' (%s) a un nuevo contenedor aislado. Puedes conservar el formato o empaquetarlo en .img ext4 sparse.",
+            "Clone '%s' (%s) to a new isolated container. You can keep the format or pack it into a sparse ext4 .img.",
+            src.name, src.getStorageBadge()));
         descTv.setTextColor(Color.parseColor("#8B949E"));
         descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         descTv.setPadding(0, 0, 0, dp(10));
@@ -5262,17 +5306,17 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final EditText nameEdit = new EditText(this);
         nameEdit.setSingleLine(true);
-        nameEdit.setText(src.name + " Copia");
+        nameEdit.setText(src.name + tr(" Copia", " Copy"));
         content.addView(nameEdit);
 
         final RadioGroup fmtGroup = new RadioGroup(this);
         fmtGroup.setOrientation(LinearLayout.VERTICAL);
         final RadioButton rbImg = new RadioButton(this);
         rbImg.setId(View.generateViewId());
-        rbImg.setText("Clonar como imagen .img (ext4 sparse portable)");
+        rbImg.setText(tr("Clonar como imagen .img (ext4 sparse portable)", "Clone as .img image (portable sparse ext4)"));
         final RadioButton rbDir = new RadioButton(this);
         rbDir.setId(View.generateViewId());
-        rbDir.setText("Clonar como directorio nativo aislado (DIR + NS)");
+        rbDir.setText(tr("Clonar como directorio nativo aislado (DIR + NS)", "Clone as isolated native directory (DIR + NS)"));
         fmtGroup.addView(rbImg);
         fmtGroup.addView(rbDir);
         rbImg.setChecked(true);
@@ -5281,7 +5325,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final LinearLayout sizeBox = new LinearLayout(this);
         sizeBox.setOrientation(LinearLayout.VERTICAL);
         TextView sizeLbl = new TextView(this);
-        sizeLbl.setText("Capacidad máxima .img destino:");
+        sizeLbl.setText(tr("Capacidad máxima .img destino:", "Target .img max capacity:"));
         sizeLbl.setPadding(0, dp(8), 0, dp(2));
         sizeBox.addView(sizeLbl);
         final RadioGroup sizeGroup = new RadioGroup(this);
@@ -5312,11 +5356,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         new AlertDialog.Builder(this)
-            .setTitle("📋 Clonar contenedor")
+            .setTitle(tr("📋 Clonar contenedor", "📋 Clone container"))
             .setView(scroll)
-            .setPositiveButton("Clonar ahora", (d, w) -> {
+            .setPositiveButton(tr("Clonar ahora", "Clone now"), (d, w) -> {
                 String dstName = nameEdit.getText().toString().trim();
-                if (dstName.isEmpty()) dstName = src.name + " Copia";
+                if (dstName.isEmpty()) dstName = src.name + tr(" Copia", " Copy");
                 String uniqueId = RootContainerManager.ensureUniqueId(dstName, mSettings.getAllRootContainers());
                 String dstType = rbImg.isChecked() ? RootContainerManager.TYPE_IMG : RootContainerManager.TYPE_DIR;
                 int dstSizeMb = RootContainerManager.DEFAULT_IMAGE_SIZE_MB;
@@ -5330,25 +5374,25 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     uniqueId, dstName, dstType, src.release, dstSizeMb, true);
 
                 runContainerOpWithProgress(
-                    "Clonando '" + src.name + "' → '" + dst.name + "' (" + dst.getStorageBadge() + ")...",
+                    trf("Clonando '%s' → '%s' (%s)...", "Cloning '%s' → '%s' (%s)...", src.name, dst.name, dst.getStorageBadge()),
                     () -> RootContainerManager.cloneContainer(src, dst),
                     res -> {
                         if (res.isOk()) {
                             mSettings.upsertCustomRootContainer(dst);
-                            Toast.makeText(this, "✓ Contenedor '" + dst.name + "' clonado correctamente.", Toast.LENGTH_LONG).show();
+                            Toast.makeText(this, trf("✓ Contenedor '%s' clonado correctamente.", "✓ Container '%s' cloned successfully.", dst.name), Toast.LENGTH_LONG).show();
                             runRequirementsCheckAsync(false, true);
                             if (onCloned != null) onCloned.run();
                         } else {
                             new AlertDialog.Builder(this)
-                                .setTitle("Error al clonar")
+                                .setTitle(tr("Error al clonar", "Clone error"))
                                 .setMessage(res.stderr.isEmpty() ? res.stdout : res.stderr)
-                                .setPositiveButton("Entendido", null)
+                                .setPositiveButton(tr("Entendido", "OK"), null)
                                 .show();
                         }
                     }
                 );
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -5366,37 +5410,37 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         Collections.sort(options);
         if (options.isEmpty()) {
-            Toast.makeText(this, "La imagen ya alcanzó el tamaño máximo soportado.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("La imagen ya alcanzó el tamaño máximo soportado.", "Image already reached maximum supported size."), Toast.LENGTH_LONG).show();
             return;
         }
         String[] labels = new String[options.size()];
         for (int i = 0; i < options.size(); i++) {
-            labels[i] = "Ampliar a " + RootContainerManager.formatSizeMb(options.get(i)) + " (sparse ext4)";
+            labels[i] = trf("Ampliar a %s (sparse ext4)", "Expand to %s (sparse ext4)", RootContainerManager.formatSizeMb(options.get(i)));
         }
         new AlertDialog.Builder(this)
-            .setTitle("📐 Ampliar '" + spec.name + "' (actual: " + RootContainerManager.formatSizeMb(spec.imageSizeMb) + ")")
+            .setTitle(trf("📐 Ampliar '%s' (actual: %s)", "📐 Expand '%s' (current: %s)", spec.name, RootContainerManager.formatSizeMb(spec.imageSizeMb)))
             .setItems(labels, (d, idx) -> {
                 final int newMb = options.get(idx);
                 runContainerOpWithProgress(
-                    "Ampliando imagen .img a " + RootContainerManager.formatSizeMb(newMb) + " (e2fsck + resize2fs)...",
+                    trf("Ampliando imagen .img a %s (e2fsck + resize2fs)...", "Expanding .img image to %s (e2fsck + resize2fs)...", RootContainerManager.formatSizeMb(newMb)),
                     () -> RootContainerManager.resizeImageContainer(spec, newMb),
                     res -> {
                         if (res.isOk()) {
                             mSettings.upsertCustomRootContainer(spec.withImageSizeMb(newMb));
-                            Toast.makeText(this, "✓ Imagen ampliada a " + RootContainerManager.formatSizeMb(newMb), Toast.LENGTH_LONG).show();
+                            Toast.makeText(this, trf("✓ Imagen ampliada a %s", "✓ Image expanded to %s", RootContainerManager.formatSizeMb(newMb)), Toast.LENGTH_LONG).show();
                             runRequirementsCheckAsync(false, true);
                             if (onResized != null) onResized.run();
                         } else {
                             new AlertDialog.Builder(this)
-                                .setTitle("Error al ampliar imagen")
+                                .setTitle(tr("Error al ampliar imagen", "Image resize error"))
                                 .setMessage(res.stderr.isEmpty() ? res.stdout : res.stderr)
-                                .setPositiveButton("Entendido", null)
+                                .setPositiveButton(tr("Entendido", "OK"), null)
                                 .show();
                         }
                     }
                 );
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -5405,35 +5449,37 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final Runnable onDeleted
     ) {
         if (spec.isDefaultLegacy) {
-            Toast.makeText(this, "El sistema principal /data/local/debian está protegido.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("El sistema principal /data/local/debian está protegido.", "The main system /data/local/debian is protected."), Toast.LENGTH_LONG).show();
             return;
         }
         String targetDesc = spec.isImageContainer()
             ? (spec.imagePath + "\n" + spec.getContainerBaseDir())
             : spec.getContainerBaseDir();
         new AlertDialog.Builder(this)
-            .setTitle("🗑 Eliminar contenedor '" + spec.name + "'")
-            .setMessage("Se desmontará y eliminará definitivamente:\n" + targetDesc
-                + "\n\nTu sistema principal (/data/local/debian) y tu /sdcard NO se verán afectados.")
-            .setPositiveButton("Eliminar definitivamente", (d, w) -> runContainerOpWithProgress(
-                "Desmontando y eliminando '" + spec.name + "'...",
+            .setTitle(trf("🗑 Eliminar contenedor '%s'", "🗑 Delete container '%s'", spec.name))
+            .setMessage(trf(
+                "Se desmontará y eliminará definitivamente:\n%s\n\nTu sistema principal (/data/local/debian) y tu /sdcard NO se verán afectados.",
+                "Will unmount and permanently delete:\n%s\n\nYour main system (/data/local/debian) and /sdcard will NOT be affected.",
+                targetDesc))
+            .setPositiveButton(tr("Eliminar definitivamente", "Delete permanently"), (d, w) -> runContainerOpWithProgress(
+                trf("Desmontando y eliminando '%s'...", "Unmounting and deleting '%s'...", spec.name),
                 () -> RootContainerManager.deleteContainer(spec),
                 res -> {
                     if (res.isOk()) {
                         mSettings.removeCustomRootContainer(spec.id);
-                        Toast.makeText(this, "✓ Contenedor '" + spec.name + "' eliminado.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, trf("✓ Contenedor '%s' eliminado.", "✓ Container '%s' deleted.", spec.name), Toast.LENGTH_SHORT).show();
                         runRequirementsCheckAsync(false, true);
                         if (onDeleted != null) onDeleted.run();
                     } else {
                         new AlertDialog.Builder(this)
-                            .setTitle("No se pudo eliminar")
+                            .setTitle(tr("No se pudo eliminar", "Could not delete"))
                             .setMessage(res.stderr.isEmpty() ? res.stdout : res.stderr)
-                            .setPositiveButton("Entendido", null)
+                            .setPositiveButton(tr("Entendido", "OK"), null)
                             .show();
                     }
                 }
             ))
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -5462,7 +5508,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         layout.addView(new ProgressBar(this));
 
         final AlertDialog progDlg = new AlertDialog.Builder(this)
-            .setTitle("Contenedores Root")
+            .setTitle(tr("Contenedores Root", "Root Containers"))
             .setView(layout)
             .setCancelable(false)
             .create();
@@ -5494,7 +5540,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(statusBox);
 
         final Switch seccompSwitch = new Switch(this);
-        seccompSwitch.setText("Modo compatibilidad seccomp (PROOT_NO_SECCOMP=1)");
+        seccompSwitch.setText(tr("Modo compatibilidad seccomp (PROOT_NO_SECCOMP=1)", "Seccomp compatibility mode (PROOT_NO_SECCOMP=1)"));
         seccompSwitch.setPadding(0, dp(12), 0, dp(4));
         seccompSwitch.setChecked(mSettings.isProotDisableSeccomp());
         seccompSwitch.setOnCheckedChangeListener((btn, checked) -> {
@@ -5515,7 +5561,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(seccompSwitch);
 
         TextView seccompHint = new TextView(this);
-        seccompHint.setText("Actívalo si PRoot falla con errores de ptrace/seccomp al abrir Debian 12 o ejecutar apt.");
+        seccompHint.setText(tr("Actívalo si PRoot falla con errores de ptrace/seccomp al abrir Debian 12 o ejecutar apt.",
+            "Enable if PRoot fails with ptrace/seccomp errors when opening Debian 12 or running apt."));
         seccompHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         seccompHint.setTextColor(Color.parseColor("#8B949E"));
         content.addView(seccompHint);
@@ -5524,18 +5571,18 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
-            .setTitle("Gestión Camino 2 (Sin Root • PRoot)")
+            .setTitle(tr("Gestión Camino 2 (Sin Root • PRoot)", "Path 2 Management (Rootless • PRoot)"))
             .setView(scroll)
-            .setPositiveButton("Instalar / Reinstalar Debian 12", null)
-            .setNegativeButton("Cerrar", null);
+            .setPositiveButton(tr("Instalar / Reinstalar Debian 12", "Install / Reinstall Debian 12"), null)
+            .setNegativeButton(tr("Cerrar", "Close"), null);
 
         if (mLastReport.prootStatus.rootfsExists) {
-            builder.setNeutralButton("Más acciones", null);
+            builder.setNeutralButton(tr("Más acciones", "More actions"), null);
         }
 
         final AlertDialog dialog = builder.create();
         if (mLastReport.prootStatus.rootfsExists) {
-            Button upgradeProotBtn = makeActionButton("⬆ Actualizar Debian (paquetes / versión)", "#1F6FEB", v -> {
+            Button upgradeProotBtn = makeActionButton(tr("⬆ Actualizar Debian (paquetes / versión)", "⬆ Upgrade Debian (packages / release)"), "#1F6FEB", v -> {
                 dialog.dismiss();
                 showDebianUpgradeDialog(false);
             });
@@ -5549,13 +5596,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             installBtn.setOnClickListener(v -> {
                 if (mLastReport.prootStatus.rootfsExists) {
                     new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Reinstalar Debian 12 (Sin Root)")
-                        .setMessage("Se eliminará el rootfs PRoot actual en almacenamiento interno y se descargará uno limpio.\n\n¿Continuar?")
-                        .setPositiveButton("Sí, reinstalar", (d2, w2) -> {
+                        .setTitle(tr("Reinstalar Debian 12 (Sin Root)", "Reinstall Debian 12 (Rootless)"))
+                        .setMessage(tr("Se eliminará el rootfs PRoot actual en almacenamiento interno y se descargará uno limpio.\n\n¿Continuar?",
+                            "The current internal PRoot rootfs will be deleted and a clean image downloaded.\n\nContinue?"))
+                        .setPositiveButton(tr("Sí, reinstalar", "Yes, reinstall"), (d2, w2) -> {
                             dialog.dismiss();
                             confirmStorageAndStartInstall(false, TerminalSettings.DEFAULT_DEBIAN_RELEASE, null, null);
                         })
-                        .setNegativeButton("Cancelar", null)
+                        .setNegativeButton(tr("Cancelar", "Cancel"), null)
                         .show();
                 } else {
                     dialog.dismiss();
@@ -5567,16 +5615,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             if (neutralBtn != null) {
                 neutralBtn.setOnClickListener(v -> {
                     String[] opts = {
-                        "⬆ Actualizar Debian (paquetes / versión)",
-                        "Abrir sesión Debian (Sin Root)",
-                        "Abrir /root en Gestor de Archivos (SAF)",
-                        "Respaldo y Restauración (.tar.gz)",
-                        "Configurar almacenamiento (setup-storage)",
-                        "Regenerar script lanzador PRoot",
-                        "Desinstalar Debian PRoot"
+                        tr("⬆ Actualizar Debian (paquetes / versión)", "⬆ Upgrade Debian (packages / release)"),
+                        tr("Abrir sesión Debian (Sin Root)", "Open Debian session (Rootless)"),
+                        tr("Abrir /root en Gestor de Archivos (SAF)", "Open /root in File Manager (SAF)"),
+                        tr("Respaldo y Restauración (.tar.gz)", "Backup & Restore (.tar.gz)"),
+                        tr("Configurar almacenamiento (setup-storage)", "Setup shared storage (setup-storage)"),
+                        tr("Regenerar script lanzador PRoot", "Regenerate PRoot launcher script"),
+                        tr("Desinstalar Debian PRoot", "Uninstall Debian PRoot")
                     };
                     new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Acciones PRoot")
+                        .setTitle(tr("Acciones PRoot", "PRoot Actions"))
                         .setItems(opts, (d2, idx) -> {
                             if (idx == 0) {
                                 dialog.dismiss();
@@ -5603,7 +5651,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                         ProotManager.installLauncherScript(
                                             MainActivity.this, mSettings.isProotDisableSeccomp());
                                         runOnUiThread(() -> Toast.makeText(
-                                            MainActivity.this, "Script lanzador PRoot regenerado", Toast.LENGTH_SHORT).show());
+                                            MainActivity.this, tr("Script lanzador PRoot regenerado", "PRoot launcher script regenerated"), Toast.LENGTH_SHORT).show());
                                     } catch (IOException e) {
                                         runOnUiThread(() -> Toast.makeText(
                                             MainActivity.this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
@@ -5611,9 +5659,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                 });
                             } else if (idx == 6) {
                                 new AlertDialog.Builder(MainActivity.this)
-                                    .setTitle("Desinstalar Debian (Sin Root)")
-                                    .setMessage("Se borrarán los archivos del entorno PRoot interno. No afecta ningún chroot con root.")
-                                    .setPositiveButton("Desinstalar", (d3, w3) -> {
+                                    .setTitle(tr("Desinstalar Debian (Sin Root)", "Uninstall Debian (Rootless)"))
+                                    .setMessage(tr("Se borrarán los archivos del entorno PRoot interno. No afecta ningún chroot con root.",
+                                        "Internal PRoot environment files will be deleted. Root chroots are unaffected."))
+                                    .setPositiveButton(tr("Desinstalar", "Uninstall"), (d3, w3) -> {
                                         dialog.dismiss();
                                         mBgExecutor.execute(() -> {
                                             ProotManager.uninstallRootfs(MainActivity.this);
@@ -5624,11 +5673,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                                 renderDashboardReport(fresh);
                                                 updateChrootStatusBadges(fresh);
                                                 Toast.makeText(MainActivity.this,
-                                                    "Entorno Debian PRoot desinstalado.", Toast.LENGTH_SHORT).show();
+                                                    tr("Entorno Debian PRoot desinstalado.", "Debian PRoot environment uninstalled."), Toast.LENGTH_SHORT).show();
                                             });
                                         });
                                     })
-                                    .setNegativeButton("Cancelar", null)
+                                    .setNegativeButton(tr("Cancelar", "Cancel"), null)
                                     .show();
                             }
                         })
@@ -5675,14 +5724,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             ? targetProot.getRootfsDir(MainActivity.this)
             : ProotManager.getRootfsDir(MainActivity.this);
         final long fallbackFree = Math.max(0L, mLastReport.freeStorageMb * 1024L * 1024L);
-        Toast.makeText(this, "Analizando entorno Debian...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, tr("Analizando entorno Debian...", "Inspecting Debian environment..."), Toast.LENGTH_SHORT).show();
 
         mBgExecutor.execute(() -> {
             if (isRootMode && targetSpec != null && targetSpec.isImageContainer()) {
                 ChrootManager.ExecResult mntRes = RootContainerManager.ensureContainerMounted(targetSpec);
                 if (!mntRes.isOk()) {
                     runOnUiThread(() -> Toast.makeText(MainActivity.this,
-                        "No se pudo montar la imagen .img: " + (mntRes.stderr.isEmpty() ? mntRes.stdout : mntRes.stderr),
+                        tr("No se pudo montar la imagen .img: ", "Could not mount .img image: ") + (mntRes.stderr.isEmpty() ? mntRes.stdout : mntRes.stderr),
                         Toast.LENGTH_LONG).show());
                     return;
                 }
@@ -5698,8 +5747,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 if (!state.rootfsExists) {
                     Toast.makeText(MainActivity.this,
                         isRootMode
-                            ? "No se detectó instalación Debian en " + chrootPath
-                            : "No se detectó instalación Debian PRoot.",
+                            ? tr("No se detectó instalación Debian en ", "No Debian installation found at ") + chrootPath
+                            : tr("No se detectó instalación Debian PRoot.", "No Debian PRoot installation found."),
                         Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -5728,29 +5777,29 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (!isRootMode) {
             envLabel = (prootSpace != null && !prootSpace.isDefaultLegacy)
                 ? (prootSpace.name + " [PRoot]")
-                : "Sin Root (PRoot)";
+                : tr("Sin Root (PRoot)", "Rootless (PRoot)");
         } else if (rootContainer != null && !rootContainer.isDefaultLegacy) {
             envLabel = rootContainer.name + " [" + rootContainer.getStorageBadge() + "]";
         } else {
-            envLabel = "Con Root (Chroot)";
+            envLabel = tr("Con Root (Chroot)", "Root (Chroot)");
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("Entorno:   ").append(envLabel).append('\n');
-        sb.append("Versión:   ").append(state.prettyName.isEmpty() ? "Debian" : state.prettyName).append('\n');
-        sb.append("Espacio:   ").append(state.freeStorageBytes > 0L
-            ? BackupManager.formatByteSize(state.freeStorageBytes) + " libres"
-            : "Desconocido").append('\n');
+        sb.append(tr("Entorno:   ", "Target:    ")).append(envLabel).append('\n');
+        sb.append(tr("Versión:   ", "Version:   ")).append(state.prettyName.isEmpty() ? "Debian" : state.prettyName).append('\n');
+        sb.append(tr("Espacio:   ", "Free disk: ")).append(state.freeStorageBytes > 0L
+            ? BackupManager.formatByteSize(state.freeStorageBytes) + tr(" libres", " free")
+            : tr("Desconocido", "Unknown")).append('\n');
         if (isRootMode && (state.rootHomeTooLarge || state.rootHomeBytes >= 0L)) {
             sb.append("/root:     ").append(state.rootHomeTooLarge
-                ? "Grande (> 2 GB)"
+                ? tr("Grande (> 2 GB)", "Large (> 2 GB)")
                 : BackupManager.formatByteSize(state.rootHomeBytes)).append('\n');
         }
         sb.append("policy-rc: ").append(state.hasPolicyRcD
-            ? "Ya existe"
-            : "Temporal automático (bloquea daemons)").append('\n');
-        sb.append("Repos 3ro: ");
+            ? tr("Ya existe", "Already exists")
+            : tr("Temporal automático (bloquea daemons)", "Temporary auto (blocks daemons)")).append('\n');
+        sb.append(tr("Repos 3ro: ", "3rd repos: "));
         if (state.thirdPartyRepoFiles.isEmpty()) {
-            sb.append("Ninguno en sources.list.d");
+            sb.append(tr("Ninguno en sources.list.d", "None in sources.list.d"));
         } else {
             sb.append(TextUtils.join(", ", state.thirdPartyRepoFiles));
         }
@@ -5758,7 +5807,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(statusBox);
 
         TextView modeLbl = new TextView(this);
-        modeLbl.setText("Tipo de actualización:");
+        modeLbl.setText(tr("Tipo de actualización:", "Upgrade mode:"));
         modeLbl.setTypeface(Typeface.DEFAULT_BOLD);
         modeLbl.setPadding(0, dp(12), 0, dp(4));
         content.addView(modeLbl);
@@ -5768,8 +5817,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final RadioButton rbPackages = new RadioButton(this);
         rbPackages.setId(View.generateViewId());
-        rbPackages.setText("Actualizar paquetes (apt full-upgrade)\nMantiene "
-            + DebianUpgradeManager.codenameDisplayLabel(state.currentCodename) + " sin cambiar de rama.");
+        rbPackages.setText(trf(
+            "Actualizar paquetes (apt full-upgrade)\nMantiene %s sin cambiar de rama.",
+            "Upgrade packages (apt full-upgrade)\nKeeps %s without switching release branch.",
+            DebianUpgradeManager.codenameDisplayLabel(state.currentCodename)));
         rbPackages.setPadding(0, dp(4), 0, dp(8));
         rbPackages.setChecked(true);
         modeGroup.addView(rbPackages);
@@ -5778,16 +5829,19 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (state.canUpgradeRelease()) {
             rbRelease = new RadioButton(this);
             rbRelease.setId(View.generateViewId());
-            rbRelease.setText("Subir a " + DebianUpgradeManager.codenameDisplayLabel(state.targetCodename)
-                + " (oficial en 2 fases)\nActualiza sources.list con respaldo de /etc/apt y rollback si falla apt update.");
+            rbRelease.setText(trf(
+                "Subir a %s (oficial en 2 fases)\nActualiza sources.list con respaldo de /etc/apt y rollback si falla apt update.",
+                "Upgrade to %s (official 2-phase)\nUpdates sources.list with /etc/apt backup and automatic rollback if apt update fails.",
+                DebianUpgradeManager.codenameDisplayLabel(state.targetCodename)));
             rbRelease.setPadding(0, dp(4), 0, dp(6));
             modeGroup.addView(rbRelease);
         } else {
             rbRelease = null;
             TextView latestNote = new TextView(this);
-            latestNote.setText("✓ Ya estás en "
-                + DebianUpgradeManager.codenameDisplayLabel(state.currentCodename)
-                + " (rama estable más reciente soportada).");
+            latestNote.setText(trf(
+                "✓ Ya estás en %s (rama estable más reciente soportada).",
+                "✓ Already on %s (latest supported stable branch).",
+                DebianUpgradeManager.codenameDisplayLabel(state.currentCodename)));
             latestNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             latestNote.setTextColor(Color.parseColor("#3FB950"));
             latestNote.setPadding(0, dp(4), 0, dp(6));
@@ -5802,34 +5856,37 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final CheckBox cbBackup = new CheckBox(this);
         final boolean largeRootHome = isRootMode && state.isRootHomeLarge();
         if (!isRootMode) {
-            cbBackup.setText("Crear respaldo temporal PRoot (.tar.gz) antes de actualizar");
+            cbBackup.setText(tr("Crear respaldo temporal PRoot (.tar.gz) antes de actualizar", "Create temporary PRoot backup (.tar.gz) before upgrading"));
             cbBackup.setChecked(true);
         } else if (largeRootHome) {
             String sizeNote = state.rootHomeTooLarge
                 ? "> 2 GB"
                 : BackupManager.formatByteSize(state.rootHomeBytes);
-            cbBackup.setText("Respaldar /root (.tar.gz) antes de actualizar (opcional: "
-                + sizeNote + "; apt no modifica /root)");
+            cbBackup.setText(trf("Respaldar /root (.tar.gz) antes de actualizar (opcional: %s; apt no modifica /root)",
+                "Backup /root (.tar.gz) before upgrading (optional: %s; apt does not modify /root)", sizeNote));
             cbBackup.setChecked(false);
         } else {
-            cbBackup.setText("Respaldar /root (.tar.gz) antes de actualizar");
+            cbBackup.setText(tr("Respaldar /root (.tar.gz) antes de actualizar", "Backup /root (.tar.gz) before upgrading"));
             cbBackup.setChecked(true);
         }
         safetyBox.addView(cbBackup);
 
         final CheckBox cbAutoCleanBackup = new CheckBox(this);
-        cbAutoCleanBackup.setText("Eliminar respaldo temporal automáticamente si termina sin errores");
+        cbAutoCleanBackup.setText(tr("Eliminar respaldo temporal automáticamente si termina sin errores", "Auto-delete temporary backup if upgrade succeeds"));
         cbAutoCleanBackup.setChecked(true);
         safetyBox.addView(cbAutoCleanBackup);
 
         final CheckBox cbDisableRepos = new CheckBox(this);
-        cbDisableRepos.setText("Pausar repos de terceros durante el salto (y reactivar los compatibles al terminar)");
+        cbDisableRepos.setText(tr("Pausar repos de terceros durante el salto (y reactivar los compatibles al terminar)",
+            "Pause third-party repos during upgrade (and re-enable compatible ones afterward)"));
         cbDisableRepos.setChecked(!state.thirdPartyRepoFiles.isEmpty());
         cbDisableRepos.setVisibility(state.thirdPartyRepoFiles.isEmpty() ? View.GONE : View.VISIBLE);
         safetyBox.addView(cbDisableRepos);
 
         TextView safetyHint = new TextView(this);
-        safetyHint.setText("Conserva tus archivos de configuración (--force-confold), inyecta policy-rc.d temporal y abre una pestaña en vivo con el progreso.");
+        safetyHint.setText(tr(
+            "Conserva tus archivos de configuración (--force-confold), inyecta policy-rc.d temporal y abre una pestaña en vivo con el progreso.",
+            "Preserves your config files (--force-confold), injects temporary policy-rc.d, and opens a live progress tab."));
         safetyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         safetyHint.setTextColor(Color.parseColor("#8B949E"));
         safetyHint.setPadding(0, dp(6), 0, 0);
@@ -5851,9 +5908,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         new AlertDialog.Builder(this)
-            .setTitle("⬆ Actualizar Debian")
+            .setTitle(tr("⬆ Actualizar Debian", "⬆ Upgrade Debian"))
             .setView(scroll)
-            .setPositiveButton("Iniciar actualización", (d, w) -> {
+            .setPositiveButton(tr("Iniciar actualización", "Start upgrade"), (d, w) -> {
                 final boolean isRelease = rbRelease != null && rbRelease.isChecked();
                 final boolean doBackup = isRelease && cbBackup.isChecked();
                 final boolean autoCleanBackup = doBackup && cbAutoCleanBackup.isChecked();
@@ -5861,20 +5918,21 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
                 if (isRelease && !state.hasEnoughSpaceForRelease()) {
                     new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Espacio libre bajo")
-                        .setMessage("Se recomiendan al menos 2 GB libres para subir a "
-                            + DebianUpgradeManager.codenameDisplayLabel(state.targetCodename)
-                            + " (disponibles: " + BackupManager.formatByteSize(state.freeStorageBytes)
-                            + ").\n\n¿Continuar de todas formas?")
-                        .setPositiveButton("Continuar", (d2, w2) ->
+                        .setTitle(tr("Espacio libre bajo", "Low free space"))
+                        .setMessage(trf(
+                            "Se recomiendan al menos 2 GB libres para subir a %s (disponibles: %s).\n\n¿Continuar de todas formas?",
+                            "At least 2 GB free is recommended to upgrade to %s (available: %s).\n\nContinue anyway?",
+                            DebianUpgradeManager.codenameDisplayLabel(state.targetCodename),
+                            BackupManager.formatByteSize(state.freeStorageBytes)))
+                        .setPositiveButton(tr("Continuar", "Continue"), (d2, w2) ->
                             proceedWithDebianUpgrade(isRootMode, rootContainer, prootSpace, state, true, doBackup, autoCleanBackup, disableThirdParty))
-                        .setNegativeButton("Cancelar", null)
+                        .setNegativeButton(tr("Cancelar", "Cancel"), null)
                         .show();
                 } else {
                     proceedWithDebianUpgrade(isRootMode, rootContainer, prootSpace, state, isRelease, doBackup, autoCleanBackup, disableThirdParty);
                 }
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -5898,8 +5956,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 ? (" (" + rootContainer.name + ")")
                 : " (Root)");
         final String sessionLabel = isReleaseUpgrade
-            ? ("Subir a " + DebianUpgradeManager.shortDisplayName(state.targetCodename) + targetTag)
-            : ("Actualizar paquetes" + targetTag);
+            ? (tr("Subir a ", "Upgrade to ") + DebianUpgradeManager.shortDisplayName(state.targetCodename) + targetTag)
+            : (tr("Actualizar paquetes", "Upgrade packages") + targetTag);
 
         if (!doBackupFirst) {
             startDebianUpgradeInTerminal(isRootMode, rootContainer, prootSpace, upgradeCmd, sessionLabel, null);
@@ -5921,7 +5979,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         layout.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         final TextView msgTv = new TextView(this);
-        msgTv.setText("Creando respaldo previo en:\n" + outFile.getAbsolutePath());
+        msgTv.setText(tr("Creando respaldo previo en:\n", "Creating pre-upgrade backup at:\n") + outFile.getAbsolutePath());
         msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         layout.addView(msgTv);
 
@@ -5929,15 +5987,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AlertDialog progDlg = new AlertDialog.Builder(this)
-            .setTitle("Respaldo previo de seguridad...")
+            .setTitle(tr("Respaldo previo de seguridad...", "Safety backup in progress..."))
             .setView(layout)
             .setCancelable(false)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         progDlg.setOnShowListener(d -> progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
             cancelled.set(true);
-            msgTv.setText("Cancelando respaldo...");
+            msgTv.setText(tr("Cancelando respaldo...", "Cancelling backup..."));
             progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
         }));
         progDlg.show();
@@ -5960,22 +6018,22 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     BackupManager.SKIP_ROOTFS_TOP_DIRS,
                     cancelled,
                     (entries, bytes, entry) -> runOnUiThread(() -> msgTv.setText(
-                        "Entradas: " + entries + " (" + BackupManager.formatByteSize(bytes) + ")\n" + entry))
+                        trf("Entradas: %d (%s)\n%s", "Entries: %d (%s)\n%s", entries, BackupManager.formatByteSize(bytes), entry)))
                 );
             }
             runOnUiThread(() -> {
                 if (progDlg.isShowing()) progDlg.dismiss();
                 if (cancelled.get()) {
                     Toast.makeText(MainActivity.this,
-                        "Actualización cancelada (sin cambios en Debian).", Toast.LENGTH_SHORT).show();
+                        tr("Actualización cancelada (sin cambios en Debian).", "Upgrade cancelled (Debian unchanged)."), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (!res.success) {
                     new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Error en respaldo previo")
-                        .setMessage("No se pudo crear el respaldo de seguridad:\n" + res.message
-                            + "\n\nNo se modificó Debian.")
-                        .setPositiveButton("Entendido", null)
+                        .setTitle(tr("Error en respaldo previo", "Pre-upgrade backup error"))
+                        .setMessage(trf("No se pudo crear el respaldo de seguridad:\n%s\n\nNo se modificó Debian.",
+                            "Could not create safety backup:\n%s\n\nDebian was not modified.", res.message))
+                        .setPositiveButton(tr("Entendido", "OK"), null)
                         .show();
                     return;
                 }
@@ -5983,8 +6041,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     ? res.outputFile.getAbsolutePath()
                     : null;
                 Toast.makeText(MainActivity.this,
-                    "✓ Respaldo guardado (" + BackupManager.formatByteSize(res.archiveBytes)
-                        + "). Iniciando actualización...",
+                    trf("✓ Respaldo guardado (%s). Iniciando actualización...",
+                        "✓ Backup saved (%s). Starting upgrade...", BackupManager.formatByteSize(res.archiveBytes)),
                     Toast.LENGTH_LONG).show();
                 startDebianUpgradeInTerminal(isRootMode, rootContainer, prootSpace, upgradeCmd, sessionLabel, cleanPath);
             });
@@ -6000,7 +6058,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         String autoDeleteBackupPath
     ) {
         if (mService == null) {
-            Toast.makeText(this, "Servicio de terminal iniciando, inténtalo de nuevo.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Servicio de terminal iniciando, inténtalo de nuevo.", "Terminal service starting, please try again."), Toast.LENGTH_SHORT).show();
             return;
         }
         String targetRootfs;
@@ -6044,8 +6102,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         layout.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         final TextView stageTv = new TextView(this);
-        String modeLabel = isRootMode ? "Con Root (Chroot)" : "Sin Root (PRoot)";
-        stageTv.setText("Iniciando instalación de Debian " + release + " (" + modeLabel + ")...");
+        String modeLabel = isRootMode ? tr("Con Root (Chroot)", "Root (Chroot)") : tr("Sin Root (PRoot)", "Rootless (PRoot)");
+        stageTv.setText(trf("Iniciando instalación de Debian %s (%s)...", "Starting Debian %s installation (%s)...", release, modeLabel));
         stageTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         stageTv.setTypeface(Typeface.DEFAULT_BOLD);
         layout.addView(stageTv);
@@ -6072,17 +6130,17 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("Instalando Debian " + release + " • " + modeLabel)
+            .setTitle(trf("Instalando Debian %s • %s", "Installing Debian %s • %s", release, modeLabel))
             .setView(layout)
             .setCancelable(false)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         dlg.setOnShowListener(d -> {
             final Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
             btn.setOnClickListener(v -> {
                 cancelled.set(true);
-                stageTv.setText("Cancelando...");
+                stageTv.setText(tr("Cancelando...", "Cancelling..."));
                 btn.setEnabled(false);
             });
         });
@@ -6119,8 +6177,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
                 btn.setEnabled(true);
                 if (res.success) {
-                    stageTv.setText("100% — ¡Instalación completada!");
-                    btn.setText("▶ Abrir Debian 12");
+                    stageTv.setText(tr("100% — ¡Instalación completada!", "100% — Installation complete!"));
+                    btn.setText(tr("▶ Abrir Debian 12", "▶ Open Debian 12"));
                     btn.setOnClickListener(v -> {
                         dlg.dismiss();
                         mSettings.setInstallMode(isRootMode ? TerminalSettings.MODE_ROOT : TerminalSettings.MODE_PROOT);
@@ -6131,8 +6189,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         }
                     });
                 } else {
-                    stageTv.setText("Error / Cancelado: " + res.message);
-                    btn.setText("Cerrar");
+                    stageTv.setText(tr("Error / Cancelado: ", "Error / Cancelled: ") + res.message);
+                    btn.setText(tr("Cerrar", "Close"));
                     btn.setOnClickListener(v -> dlg.dismiss());
                 }
             });
@@ -6148,9 +6206,58 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(14), dp(18), dp(10));
 
+        final AlertDialog[] settingsDlgHolder = new AlertDialog[1];
+
+        // 0. Language selector (System / Español / English)
+        TextView langHeader = new TextView(this);
+        langHeader.setText(tr("🌐 Idioma / Language:", "🌐 Language / Idioma:"));
+        langHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        langHeader.setPadding(0, 0, 0, dp(4));
+        content.addView(langHeader);
+
+        RadioGroup langGroup = new RadioGroup(this);
+        langGroup.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] langIds = { AppI18n.LANG_SYSTEM, AppI18n.LANG_ES, AppI18n.LANG_EN };
+        final String[] langLabels = {
+            tr("Sistema", "System"),
+            "Español",
+            "English"
+        };
+        final String currentLang = mSettings.getAppLanguage();
+        for (int i = 0; i < langIds.length; i++) {
+            final String lid = langIds[i];
+            RadioButton rb = new RadioButton(this);
+            rb.setText(langLabels[i]);
+            rb.setId(View.generateViewId());
+            langGroup.addView(rb);
+            if (lid.equals(currentLang)) {
+                rb.setChecked(true);
+            }
+            rb.setOnClickListener(v -> {
+                if (lid.equals(mSettings.getAppLanguage())) return;
+                mSettings.setAppLanguage(lid);
+                if (mService != null) {
+                    mService.refreshNotificationLocale();
+                }
+                if (settingsDlgHolder[0] != null && settingsDlgHolder[0].isShowing()) {
+                    settingsDlgHolder[0].dismiss();
+                }
+                recreate();
+            });
+        }
+        content.addView(langGroup);
+
+        TextView langHint = new TextView(this);
+        langHint.setText(tr("Cambia el idioma de la app sin cerrar tus sesiones activas.",
+            "Switches app language without closing your active sessions."));
+        langHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        langHint.setTextColor(Color.parseColor("#8B949E"));
+        langHint.setPadding(0, dp(2), 0, dp(12));
+        content.addView(langHint);
+
         // 1. Soft keyboard pan toggle (fixes rewind bug)
         final Switch panSwitch = new Switch(this);
-        panSwitch.setText("Evitar rebobinado al abrir teclado (modo Pan sin SIGWINCH)");
+        panSwitch.setText(tr("Evitar rebobinado al abrir teclado (modo Pan sin SIGWINCH)", "Prevent rewind when opening keyboard (Pan mode without SIGWINCH)"));
         panSwitch.setChecked(mSettings.isSoftKeyboardPanMainScreen());
         panSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             mSettings.setSoftKeyboardPanMainScreen(isChecked);
@@ -6160,7 +6267,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(panSwitch);
 
         TextView panHint = new TextView(this);
-        panHint.setText("Mantiene fijo el tamaño de filas del PTY al abrir/cerrar el teclado virtual y usa desplazamiento sincronizado.");
+        panHint.setText(tr("Mantiene fijo el tamaño de filas del PTY al abrir/cerrar el teclado virtual y usa desplazamiento sincronizado.",
+            "Keeps PTY row count fixed when opening/closing the soft keyboard and uses synchronized panning."));
         panHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         panHint.setTextColor(Color.parseColor("#8B949E"));
         panHint.setPadding(0, dp(2), 0, dp(12));
@@ -6168,7 +6276,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 2. Font size controls
         TextView fontHeader = new TextView(this);
-        fontHeader.setText("Tamaño de fuente:");
+        fontHeader.setText(tr("Tamaño de fuente:", "Font size:"));
         fontHeader.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(fontHeader);
 
@@ -6208,7 +6316,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 2b. Font family (Nerd Font / System / Custom .ttf)
         TextView typefaceHeader = new TextView(this);
-        typefaceHeader.setText("Tipografía de terminal (Nerd Font):");
+        typefaceHeader.setText(tr("Tipografía de terminal (Nerd Font):", "Terminal font (Nerd Font):"));
         typefaceHeader.setTypeface(Typeface.DEFAULT_BOLD);
         typefaceHeader.setPadding(0, 0, 0, dp(4));
         content.addView(typefaceHeader);
@@ -6218,7 +6326,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         for (int i = 0; i < TerminalSettings.ALL_FONT_IDS.length; i++) {
             final String fid = TerminalSettings.ALL_FONT_IDS[i];
             RadioButton rb = new RadioButton(this);
-            rb.setText(TerminalSettings.ALL_FONT_NAMES[i]);
+            rb.setText(TerminalSettings.getFontDisplayName(fid));
             rb.setId(View.generateViewId());
             fontGroup.addView(rb);
             if (fid.equals(currentFont)) {
@@ -6227,7 +6335,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             rb.setOnClickListener(v -> {
                 if (TerminalSettings.FONT_CUSTOM.equals(fid)
                     && !new File(getFilesDir(), CUSTOM_FONT_FILE_NAME).isFile()) {
-                    Toast.makeText(this, "Selecciona un archivo .ttf o .otf para usar fuente personalizada.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, tr("Selecciona un archivo .ttf o .otf para usar fuente personalizada.", "Select a .ttf or .otf file to use a custom font."), Toast.LENGTH_SHORT).show();
                     launchCustomFontPicker();
                     return;
                 }
@@ -6237,7 +6345,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         content.addView(fontGroup);
 
-        final Button importFontBtn = makeActionButton("📂 Importar fuente (.ttf / .otf)", "#21262D", null);
+        final Button importFontBtn = makeActionButton(tr("📂 Importar fuente (.ttf / .otf)", "📂 Import font (.ttf / .otf)"), "#21262D", null);
         importFontBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams fontImpLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -6246,7 +6354,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 3. Color scheme selector
         TextView schemeHeader = new TextView(this);
-        schemeHeader.setText("Esquema de colores:");
+        schemeHeader.setText(tr("Esquema de colores:", "Color scheme:"));
         schemeHeader.setTypeface(Typeface.DEFAULT_BOLD);
         schemeHeader.setPadding(0, 0, 0, dp(4));
         content.addView(schemeHeader);
@@ -6256,7 +6364,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         for (int i = 0; i < TerminalSettings.ALL_SCHEME_IDS.length; i++) {
             final String id = TerminalSettings.ALL_SCHEME_IDS[i];
             RadioButton rb = new RadioButton(this);
-            rb.setText(TerminalSettings.ALL_SCHEME_NAMES[i]);
+            rb.setText(TerminalSettings.getSchemeDisplayName(id));
             rb.setId(View.generateViewId());
             schemeGroup.addView(rb);
             if (id.equals(currentScheme)) {
@@ -6272,8 +6380,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         Switch matYouSwitch = new Switch(this);
         boolean supportsMonet = Build.VERSION.SDK_INT >= 31;
         matYouSwitch.setText(supportsMonet
-            ? "🎨 Tema dinámico Material You (Android 12+)"
-            : "🎨 Tema dinámico Material You (Requiere Android 12+)");
+            ? tr("🎨 Tema dinámico Material You (Android 12+)", "🎨 Material You dynamic theme (Android 12+)")
+            : tr("🎨 Tema dinámico Material You (Requiere Android 12+)", "🎨 Material You dynamic theme (Requires Android 12+)"));
         matYouSwitch.setPadding(0, dp(8), 0, dp(4));
         matYouSwitch.setEnabled(supportsMonet);
         matYouSwitch.setChecked(supportsMonet && mSettings.isMaterialYouEnabled());
@@ -6285,7 +6393,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 4. Extra keys bar mode
         TextView keysHeader = new TextView(this);
-        keysHeader.setText("Barra de teclas extra:");
+        keysHeader.setText(tr("Barra de teclas extra:", "Extra keys bar:"));
         keysHeader.setTypeface(Typeface.DEFAULT_BOLD);
         keysHeader.setPadding(0, dp(10), 0, dp(4));
         content.addView(keysHeader);
@@ -6297,9 +6405,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             TerminalSettings.EXTRA_KEYS_HIDDEN
         };
         String[] keyModeNames = {
-            "2 filas (Completa)",
-            "1 fila (Compacta)",
-            "Oculta"
+            tr("2 filas (Completa)", "2 rows (Full)"),
+            tr("1 fila (Compacta)", "1 row (Compact)"),
+            tr("Oculta", "Hidden")
         };
         String currentKeysMode = mSettings.getExtraKeysMode();
         for (int i = 0; i < keyModeIds.length; i++) {
@@ -6318,7 +6426,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         content.addView(keysGroup);
 
-        final Button editKeysBtn = makeActionButton("⌨ Editor visual y presets de teclas extra", "#21262D", null);
+        final Button editKeysBtn = makeActionButton(tr("⌨ Editor visual y presets de teclas extra", "⌨ Visual extra keys editor & presets"), "#21262D", null);
         editKeysBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams editKeysLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -6327,7 +6435,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 5. Haptic feedback toggle
         Switch hapticSwitch = new Switch(this);
-        hapticSwitch.setText("Vibración háptica en teclas extra");
+        hapticSwitch.setText(tr("Vibración háptica en teclas extra", "Haptic feedback on extra keys"));
         hapticSwitch.setPadding(0, dp(10), 0, 0);
         hapticSwitch.setChecked(mSettings.isHapticEnabled());
         hapticSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -6338,13 +6446,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 6. Segundo plano y Wake Lock (CPU + WiFi + Doze + Notificaciones)
         TextView wakeHeader = new TextView(this);
-        wakeHeader.setText("Segundo plano y Wake Lock:");
+        wakeHeader.setText(tr("Segundo plano y Wake Lock:", "Background & Wake Lock:"));
         wakeHeader.setTypeface(Typeface.DEFAULT_BOLD);
         wakeHeader.setPadding(0, dp(14), 0, dp(4));
         content.addView(wakeHeader);
 
         Switch autoWakeSwitch = new Switch(this);
-        autoWakeSwitch.setText("Activar Wake Lock (CPU + WiFi) al abrir sesión");
+        autoWakeSwitch.setText(tr("Activar Wake Lock (CPU + WiFi) al abrir sesión", "Enable Wake Lock (CPU + WiFi) on session open"));
         autoWakeSwitch.setChecked(mSettings.isAutoWakeLockEnabled());
         autoWakeSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             mSettings.setAutoWakeLockEnabled(isChecked);
@@ -6357,7 +6465,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final boolean dozeOk = DebianTermService.isIgnoringBatteryOptimizations(this);
         Button batBtn = makeActionButton(
-            dozeOk ? "✓ Batería sin restricciones (Excluida de Doze)" : "🔋 Desactivar optimización de batería (Doze)",
+            dozeOk ? tr("✓ Batería sin restricciones (Excluida de Doze)", "✓ Unrestricted battery (Excluded from Doze)")
+                   : tr("🔋 Desactivar optimización de batería (Doze)", "🔋 Disable battery optimization (Doze)"),
             dozeOk ? "#238636" : "#9E6A03",
             v -> requestIgnoreBatteryOptimizations()
         );
@@ -6370,7 +6479,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         if (!DebianTermService.areNotificationsEnabled(this)) {
             Button notifBtn = makeActionButton(
-                "🔔 Activar notificaciones (Android 13+)",
+                tr("🔔 Activar notificaciones (Android 13+)", "🔔 Enable notifications (Android 13+)"),
                 "#1F6FEB",
                 v -> requestNotificationsPermissionIfNeeded(true)
             );
@@ -6383,8 +6492,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final boolean storageOk = ProotManager.hasSharedStorageAccess(this);
         Button storageBtn = makeActionButton(
-            storageOk ? "✓ Almacenamiento (/sdcard) concedido — Reconfigurar ~/storage"
-                      : "📁 Configurar almacenamiento (setup-storage)",
+            storageOk ? tr("✓ Almacenamiento (/sdcard) concedido — Reconfigurar ~/storage", "✓ Storage (/sdcard) granted — Reconfigure ~/storage")
+                      : tr("📁 Configurar almacenamiento (setup-storage)", "📁 Setup shared storage (setup-storage)"),
             storageOk ? "#238636" : "#1F6FEB",
             v -> runSetupStorageFlow()
         );
@@ -6397,7 +6506,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (Build.VERSION.SDK_INT >= PhantomProcessManager.MIN_AFFECTED_API) {
             boolean phantomOk = mLastReport.phantomStatus != null && mLastReport.phantomStatus.knownMitigated;
             Button phantomBtn = makeActionButton(
-                phantomOk ? "✓ Phantom Process Killer desactivado" : "🛡 Corregir Phantom Killer (signal 9)",
+                phantomOk ? tr("✓ Phantom Process Killer desactivado", "✓ Phantom Process Killer disabled")
+                          : tr("🛡 Corregir Phantom Killer (signal 9)", "🛡 Fix Phantom Killer (signal 9)"),
                 phantomOk ? "#238636" : "#9E6A03",
                 v -> showPhantomKillerDialog()
             );
@@ -6410,13 +6520,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 7. Archivos SAF & Respaldos
         TextView dataHeader = new TextView(this);
-        dataHeader.setText("Archivos (SAF) y Respaldos:");
+        dataHeader.setText(tr("Archivos (SAF) y Respaldos:", "Files (SAF) & Backups:"));
         dataHeader.setTypeface(Typeface.DEFAULT_BOLD);
         dataHeader.setPadding(0, dp(14), 0, dp(4));
         content.addView(dataHeader);
 
         Button safBtn = makeActionButton(
-            "📂 Abrir /root en Gestor de Archivos (SAF)",
+            tr("📂 Abrir /root en Gestor de Archivos (SAF)", "📂 Open /root in File Manager (SAF)"),
             "#1F6FEB",
             v -> openDocumentsProvider()
         );
@@ -6426,7 +6536,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         safLp.setMargins(0, dp(4), 0, 0);
         content.addView(safBtn, safLp);
 
-        final Button backupBtn = makeActionButton("💾 Respaldo y Restauración (.tar.gz)", "#238636", null);
+        final Button backupBtn = makeActionButton(tr("💾 Respaldo y Restauración (.tar.gz)", "💾 Backup & Restore (.tar.gz)"), "#238636", null);
         backupBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams bakLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -6435,13 +6545,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         // 8. Gráficos Sixel y Autoarranque
         TextView advHeader = new TextView(this);
-        advHeader.setText("Gráficos Sixel y Autoarranque:");
+        advHeader.setText(tr("Gráficos Sixel y Autoarranque:", "Sixel Graphics & Autostart:"));
         advHeader.setTypeface(Typeface.DEFAULT_BOLD);
         advHeader.setPadding(0, dp(14), 0, dp(4));
         content.addView(advHeader);
 
         Switch sixelSwitch = new Switch(this);
-        sixelSwitch.setText("🖼 Gráficos Sixel inline (img2sixel, chafa, lsix)");
+        sixelSwitch.setText(tr("🖼 Gráficos Sixel inline (img2sixel, chafa, lsix)", "🖼 Inline Sixel graphics (img2sixel, chafa, lsix)"));
         sixelSwitch.setChecked(mSettings.isSixelEnabled());
         sixelSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
             mSettings.setSixelEnabled(isChecked);
@@ -6449,7 +6559,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         });
         content.addView(sixelSwitch);
 
-        final Button testSixelBtn = makeActionButton("🖼 Probar imagen Sixel en terminal", "#21262D", null);
+        final Button testSixelBtn = makeActionButton(tr("🖼 Probar imagen Sixel en terminal", "🖼 Test Sixel image in terminal"), "#21262D", null);
         testSixelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams sxLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -6458,7 +6568,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final boolean bootActive = mSettings.isBootAutostartEnabled();
         final Button bootBtn = makeActionButton(
-            bootActive ? "🚀 Autoarranque al iniciar: ACTIVO" : "🚀 Configurar autoarranque (BOOT_COMPLETED)",
+            bootActive ? tr("🚀 Autoarranque al iniciar: ACTIVO", "🚀 Boot autostart: ACTIVE")
+                       : tr("🚀 Configurar autoarranque (BOOT_COMPLETED)", "🚀 Configure boot autostart (BOOT_COMPLETED)"),
             bootActive ? "#238636" : "#21262D",
             null
         );
@@ -6468,7 +6579,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         btLp.setMargins(0, dp(6), 0, 0);
         content.addView(bootBtn, btLp);
 
-        final Button aboutBtn = makeActionButton("ℹ Acerca de DebianTerm (TeykerCol)", "#1F6FEB", null);
+        final Button aboutBtn = makeActionButton(tr("ℹ Acerca de DebianTerm (TeykerCol)", "ℹ About DebianTerm (TeykerCol)"), "#1F6FEB", null);
         aboutBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -6479,10 +6590,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         final AlertDialog settingsDlg = new AlertDialog.Builder(this)
-            .setTitle("Ajustes rápidos")
+            .setTitle(tr("Ajustes rápidos", "Quick Settings"))
             .setView(scroll)
-            .setPositiveButton("Listo", null)
+            .setPositiveButton(tr("Listo", "Done"), null)
             .create();
+        settingsDlgHolder[0] = settingsDlg;
 
         importFontBtn.setOnClickListener(v -> {
             settingsDlg.dismiss();
@@ -6557,7 +6669,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         bar.setPadding(dp(6), dp(4), dp(6), dp(4));
 
         mSearchInput = new EditText(this);
-        mSearchInput.setHint("Buscar en terminal...");
+        mSearchInput.setHint(tr("Buscar en terminal...", "Search in terminal..."));
         mSearchInput.setHintTextColor(Color.parseColor("#8B949E"));
         mSearchInput.setTextColor(Color.parseColor("#E6EDF3"));
         mSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -6713,7 +6825,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void copyCurrentSearchLine() {
         if (mSearchMatches.isEmpty() || mSearchMatchIndex < 0 || mSearchMatchIndex >= mSearchMatches.size()) {
-            Toast.makeText(this, "No hay coincidencia seleccionada.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("No hay coincidencia seleccionada.", "No match selected."), Toast.LENGTH_SHORT).show();
             return;
         }
         TerminalSearch.Match m = mSearchMatches.get(mSearchMatchIndex);
@@ -6722,7 +6834,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             String cleanLine = com.termux.view.textselection.TextSelectionCursorController.cleanSelectedText(
                 m.lineText, m.lineText, 0, 0, 0);
             cm.setPrimaryClip(ClipData.newPlainText("DebianTerm Search", cleanLine));
-            Toast.makeText(this, "Línea copiada al portapapeles.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Línea copiada al portapapeles.", "Line copied to clipboard."), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -6733,11 +6845,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         bar.setBackgroundColor(Color.parseColor("#161B22"));
         bar.setPadding(dp(4), dp(4), dp(4), dp(4));
 
-        TextView backBtn = makeSearchBarBtn("⌨ Teclas", "#21262D", v -> setTextInputMode(false));
+        TextView backBtn = makeSearchBarBtn(tr("⌨ Teclas", "⌨ Keys"), "#21262D", v -> setTextInputMode(false));
         bar.addView(backBtn);
 
         mTextInputEdit = new EditText(this);
-        mTextInputEdit.setHint("Escribe o dicta comando (Gboard)...");
+        mTextInputEdit.setHint(tr("Escribe o dicta comando (Gboard)...", "Type or dictate command (Gboard)..."));
         mTextInputEdit.setHintTextColor(Color.parseColor("#8B949E"));
         mTextInputEdit.setTextColor(Color.parseColor("#E6EDF3"));
         mTextInputEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
@@ -6756,7 +6868,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         });
         bar.addView(mTextInputEdit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView sendBtn = makeSearchBarBtn("↵ Enviar", "#238636", v -> sendTextInputToSession(true));
+        TextView sendBtn = makeSearchBarBtn(tr("↵ Enviar", "↵ Send"), "#238636", v -> sendTextInputToSession(true));
         sendBtn.setOnLongClickListener(v -> {
             sendTextInputToSession(false);
             return true;
@@ -6819,7 +6931,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         root.setPadding(dp(16), dp(12), dp(16), dp(8));
 
         TextView hint = new TextView(this);
-        hint.setText("Toca un comando para enviarlo a la terminal activa:");
+        hint.setText(tr("Toca un comando para enviarlo a la terminal activa:", "Tap a command to send it to the active terminal:"));
         hint.setTextColor(Color.parseColor("#8B949E"));
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hint.setPadding(0, 0, 0, dp(8));
@@ -6833,11 +6945,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             ViewGroup.LayoutParams.MATCH_PARENT, dp(290)));
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("⚡ Snippets / Comandos rápidos")
+            .setTitle(tr("⚡ Snippets / Comandos rápidos", "⚡ Snippets / Quick commands"))
             .setView(root)
-            .setPositiveButton("+ Nuevo snippet", null)
-            .setNeutralButton("Restaurar", null)
-            .setNegativeButton("Cerrar", null)
+            .setPositiveButton(tr("+ Nuevo snippet", "+ New snippet"), null)
+            .setNeutralButton(tr("Restaurar", "Reset"), null)
+            .setNegativeButton(tr("Cerrar", "Close"), null)
             .create();
 
         final Runnable rebuildRows = new Runnable() {
@@ -6846,7 +6958,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 listContainer.removeAllViews();
                 if (snippets.isEmpty()) {
                     TextView emptyTv = new TextView(MainActivity.this);
-                    emptyTv.setText("No hay snippets guardados. Pulsa '+ Nuevo snippet'.");
+                    emptyTv.setText(tr("No hay snippets guardados. Pulsa '+ Nuevo snippet'.", "No saved snippets. Tap '+ New snippet'."));
                     emptyTv.setTextColor(Color.parseColor("#8B949E"));
                     emptyTv.setPadding(dp(4), dp(12), dp(4), dp(12));
                     listContainer.addView(emptyTv);
@@ -6904,7 +7016,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         dlg.dismiss();
                         if (mCurrentSession == null) {
                             Toast.makeText(MainActivity.this,
-                                "Abre una terminal primero para ejecutar el snippet.", Toast.LENGTH_SHORT).show();
+                                tr("Abre una terminal primero para ejecutar el snippet.", "Open a terminal first to run the snippet."), Toast.LENGTH_SHORT).show();
                             return;
                         }
                         showTerminalView();
@@ -6931,7 +7043,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 snippets.addAll(SnippetManager.getDefaultSnippets());
                 mSettings.saveSnippets(snippets);
                 rebuildRows.run();
-                Toast.makeText(MainActivity.this, "Snippets restaurados.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, tr("Snippets restaurados.", "Snippets reset to defaults."), Toast.LENGTH_SHORT).show();
             });
         });
 
@@ -6947,26 +7059,26 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         form.setPadding(dp(18), dp(14), dp(18), dp(8));
 
         final EditText titleEt = new EditText(this);
-        titleEt.setHint("Nombre del snippet (ej. Reiniciar nginx)");
+        titleEt.setHint(tr("Nombre del snippet (ej. Reiniciar nginx)", "Snippet name (e.g. Restart nginx)"));
         titleEt.setSingleLine(true);
         if (existing != null) titleEt.setText(existing.title);
         form.addView(titleEt);
 
         final EditText cmdEt = new EditText(this);
-        cmdEt.setHint("Comando shell (ej. apt update)");
+        cmdEt.setHint(tr("Comando shell (ej. apt update)", "Shell command (e.g. apt update)"));
         cmdEt.setTypeface(Typeface.MONOSPACE);
         if (existing != null) cmdEt.setText(existing.command);
         form.addView(cmdEt);
 
         final CheckBox autoExecCb = new CheckBox(this);
-        autoExecCb.setText("Ejecutar automáticamente (enviar Enter)");
+        autoExecCb.setText(tr("Ejecutar automáticamente (enviar Enter)", "Auto-execute (send Enter)"));
         autoExecCb.setChecked(existing == null || existing.autoExecute);
         form.addView(autoExecCb);
 
         new AlertDialog.Builder(this)
-            .setTitle(isEdit ? "Editar snippet" : "Nuevo snippet")
+            .setTitle(isEdit ? tr("Editar snippet", "Edit snippet") : tr("Nuevo snippet", "New snippet"))
             .setView(form)
-            .setPositiveButton("Guardar", (d, w) -> {
+            .setPositiveButton(tr("Guardar", "Save"), (d, w) -> {
                 String t = titleEt.getText().toString().trim();
                 String c = cmdEt.getText().toString();
                 if (t.isEmpty() && c.trim().isEmpty()) return;
@@ -6981,25 +7093,28 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 mSettings.saveSnippets(allSnippets);
                 showSnippetsDialog();
             })
-            .setNegativeButton("Cancelar", (d, w) -> showSnippetsDialog())
+            .setNegativeButton(tr("Cancelar", "Cancel"), (d, w) -> showSnippetsDialog())
             .show();
     }
 
     private void showPhantomKillerDialog() {
         PhantomProcessManager.Status st = mLastReport.phantomStatus;
-        String current = st != null ? st.summary : "Estado desconocido";
+        String current = st != null ? st.summary : tr("Estado desconocido", "Unknown status");
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(12), dp(18), dp(8));
 
         TextView info = new TextView(this);
-        info.setText("En Android 12–15, el sistema limita los procesos hijos en segundo plano (por defecto 32) y los cierra abruptamente con 'signal 9'.\n\nEstado actual: " + current);
+        info.setText(trf(
+            "En Android 12–15, el sistema limita los procesos hijos en segundo plano (por defecto 32) y los cierra abruptamente con 'signal 9'.\n\nEstado actual: %s",
+            "On Android 12–15, the system limits background child processes (default 32) and abruptly kills them with 'signal 9'.\n\nCurrent status: %s",
+            current));
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         content.addView(info);
 
         TextView adbLabel = new TextView(this);
-        adbLabel.setText("\nComandos ADB (para equipos Sin Root):");
+        adbLabel.setText(tr("\nComandos ADB (para equipos Sin Root):", "\nADB commands (for non-root devices):"));
         adbLabel.setTypeface(Typeface.DEFAULT_BOLD);
         adbLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         content.addView(adbLabel);
@@ -7019,9 +7134,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
             .setTitle("🛡 Phantom Process Killer (Android 12+)")
             .setView(scroll)
-            .setNeutralButton("Opciones desarrollador", (d, w) -> {
+            .setNeutralButton(tr("Opciones desarrollador", "Developer options"), (d, w) -> {
                 Toast.makeText(this,
-                    "Activa 'Desactivar restricciones de procesos secundarios' si aparece en Opciones de desarrollador.",
+                    tr("Activa 'Desactivar restricciones de procesos secundarios' si aparece en Opciones de desarrollador.",
+                       "Enable 'Disable child process restrictions' if shown in Developer options."),
                     Toast.LENGTH_LONG).show();
                 try {
                     startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
@@ -7032,10 +7148,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     }
                 }
             })
-            .setNegativeButton("Cerrar", null);
+            .setNegativeButton(tr("Cerrar", "Close"), null);
 
         if (mLastReport.hasRoot) {
-            b.setPositiveButton("Corregir con Root", (d, w) -> {
+            b.setPositiveButton(tr("Corregir con Root", "Fix with Root"), (d, w) -> {
                 mBgExecutor.execute(() -> {
                     ChrootManager.ExecResult res = PhantomProcessManager.applyRootFix();
                     final SystemRequirements.Report fresh = SystemRequirements.runCheck(MainActivity.this, mSettings);
@@ -7044,18 +7160,18 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         renderDashboardReport(fresh);
                         boolean ok = res.stdout != null && res.stdout.contains("PHANTOM_FIX_OK");
                         Toast.makeText(MainActivity.this,
-                            ok ? "✓ Phantom Process Killer desactivado / límite elevado con root."
-                               : "Aviso aplicando fix: " + res.stderr,
+                            ok ? tr("✓ Phantom Process Killer desactivado / límite elevado con root.", "✓ Phantom Process Killer disabled / limit raised with root.")
+                               : tr("Aviso aplicando fix: ", "Warning applying fix: ") + res.stderr,
                             Toast.LENGTH_LONG).show();
                     });
                 });
             });
         } else {
-            b.setPositiveButton("Copiar comandos ADB", (d, w) -> {
+            b.setPositiveButton(tr("Copiar comandos ADB", "Copy ADB commands"), (d, w) -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("ADB Phantom Fix", PhantomProcessManager.getAdbFixCommands()));
-                    Toast.makeText(MainActivity.this, "Comandos ADB copiados al portapapeles.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, tr("Comandos ADB copiados al portapapeles.", "ADB commands copied to clipboard."), Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -7101,7 +7217,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         try {
             startActivityForResult(intent, REQ_PICK_FONT);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No se encontró selector de archivos en Android.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("No se encontró selector de archivos en Android.", "No Android file picker found."), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -7112,7 +7228,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         try {
             startActivityForResult(intent, REQ_PICK_BACKUP);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No se encontró selector de archivos en Android.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("No se encontró selector de archivos en Android.", "No Android file picker found."), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -7123,7 +7239,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             File dst = new File(getFilesDir(), CUSTOM_FONT_FILE_NAME);
             try (InputStream is = getContentResolver().openInputStream(uri)) {
                 if (is == null) {
-                    throw new IOException("No se pudo abrir el archivo de fuente.");
+                    throw new IOException(tr("No se pudo abrir el archivo de fuente.", "Could not open font file."));
                 }
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 byte[] buf = new byte[16384];
@@ -7132,34 +7248,34 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 while ((n = is.read(buf)) != -1) {
                     total += n;
                     if (total > maxBytes) {
-                        throw new IOException("La fuente supera el límite máximo de 20 MB.");
+                        throw new IOException(tr("La fuente supera el límite máximo de 20 MB.", "Font exceeds the 20 MB maximum limit."));
                     }
                     baos.write(buf, 0, n);
                 }
                 byte[] bytes = baos.toByteArray();
                 if (!isValidFontMagic(bytes)) {
-                    throw new IOException("El archivo no es una fuente .ttf u .otf válida.");
+                    throw new IOException(tr("El archivo no es una fuente .ttf u .otf válida.", "File is not a valid .ttf or .otf font."));
                 }
                 try (FileOutputStream fos = new FileOutputStream(tmp)) {
                     fos.write(bytes);
                 }
                 if (dst.exists() && !dst.delete()) {
-                    throw new IOException("No se pudo actualizar custom_font.ttf");
+                    throw new IOException(tr("No se pudo actualizar custom_font.ttf", "Could not update custom_font.ttf"));
                 }
                 if (!tmp.renameTo(dst)) {
-                    throw new IOException("No se pudo guardar custom_font.ttf");
+                    throw new IOException(tr("No se pudo guardar custom_font.ttf", "Could not save custom_font.ttf"));
                 }
                 Typeface.createFromFile(dst);
                 runOnUiThread(() -> {
                     mSettings.setFontId(TerminalSettings.FONT_CUSTOM);
                     applyTerminalFont();
-                    Toast.makeText(MainActivity.this, "✓ Fuente personalizada aplicada.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, tr("✓ Fuente personalizada aplicada.", "✓ Custom font applied."), Toast.LENGTH_SHORT).show();
                 });
             } catch (Throwable t) {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
                 runOnUiThread(() -> Toast.makeText(
-                    MainActivity.this, "Error importando fuente: " + t.getMessage(), Toast.LENGTH_LONG).show());
+                    MainActivity.this, tr("Error importando fuente: ", "Error importing font: ") + t.getMessage(), Toast.LENGTH_LONG).show());
             }
         });
     }
@@ -7230,7 +7346,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setPadding(dp(16), dp(12), dp(16), dp(8));
 
         TextView presetLbl = new TextView(this);
-        presetLbl.setText("Presets rápidos:");
+        presetLbl.setText(tr("Presets rápidos:", "Quick presets:"));
         presetLbl.setTypeface(Typeface.DEFAULT_BOLD);
         presetLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         content.addView(presetLbl);
@@ -7243,12 +7359,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final EditText row2Et = new EditText(this);
         final TextView previewTv = new TextView(this);
 
-        TextView pStd = makeSearchBarBtn("Estándar", "#21262D", v -> {
+        TextView pStd = makeSearchBarBtn(tr("Estándar", "Standard"), "#21262D", v -> {
             String[] lines = ExtraKeysBarView.PRESET_STANDARD.split("\\r?\\n");
             row1Et.setText(lines[0]);
             row2Et.setText(lines.length > 1 ? lines[1] : "");
         });
-        TextView pProg = makeSearchBarBtn("Programación", "#1F6FEB", v -> {
+        TextView pProg = makeSearchBarBtn(tr("Programación", "Programming"), "#1F6FEB", v -> {
             String[] lines = ExtraKeysBarView.PRESET_PROGRAMMING.split("\\r?\\n");
             row1Et.setText(lines[0]);
             row2Et.setText(lines.length > 1 ? lines[1] : "");
@@ -7264,7 +7380,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(presetRow);
 
         TextView r1Lbl = new TextView(this);
-        r1Lbl.setText("Fila 1 (separa teclas con coma o espacio; usa KEY:ALT para pulsación larga):");
+        r1Lbl.setText(tr("Fila 1 (separa teclas con coma o espacio; usa KEY:ALT para pulsación larga):",
+            "Row 1 (separate keys with comma or space; use KEY:ALT for long-press):"));
         r1Lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         r1Lbl.setTextColor(Color.parseColor("#8B949E"));
         content.addView(r1Lbl);
@@ -7276,7 +7393,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(row1Et);
 
         TextView r2Lbl = new TextView(this);
-        r2Lbl.setText("Fila 2 (opcional):");
+        r2Lbl.setText(tr("Fila 2 (opcional):", "Row 2 (optional):"));
         r2Lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         r2Lbl.setTextColor(Color.parseColor("#8B949E"));
         r2Lbl.setPadding(0, dp(6), 0, 0);
@@ -7297,10 +7414,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         Runnable updatePreview = () -> {
             String combined = row1Et.getText().toString().trim() + "\n" + row2Et.getText().toString().trim();
             List<List<ExtraKeysBarView.KeySpec>> parsed = ExtraKeysBarView.parseCustomSpec(combined);
-            StringBuilder sb = new StringBuilder("Vista previa: ");
+            StringBuilder sb = new StringBuilder(tr("Vista previa: ", "Preview: "));
             for (int r = 0; r < parsed.size(); r++) {
                 if (r > 0) sb.append(" | ");
-                sb.append("F").append(r + 1).append(": ");
+                sb.append(tr("F", "R")).append(r + 1).append(": ");
                 List<ExtraKeysBarView.KeySpec> keys = parsed.get(r);
                 for (int c = 0; c < keys.size(); c++) {
                     if (c > 0) sb.append(' ');
@@ -7323,7 +7440,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         row2Et.addTextChangedListener(watcher);
 
         TextView chipLbl = new TextView(this);
-        chipLbl.setText("Toca para añadir tecla a la fila activa:");
+        chipLbl.setText(tr("Toca para añadir tecla a la fila activa:", "Tap to append key to active row:"));
         chipLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         chipLbl.setTypeface(Typeface.DEFAULT_BOLD);
         chipLbl.setPadding(0, dp(4), 0, dp(4));
@@ -7361,9 +7478,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("⌨ Editor visual de teclas extra")
+            .setTitle(tr("⌨ Editor visual de teclas extra", "⌨ Visual extra keys editor"))
             .setView(scroll)
-            .setPositiveButton("Guardar y aplicar", (d, w) -> {
+            .setPositiveButton(tr("Guardar y aplicar", "Save & apply"), (d, w) -> {
                 String r1 = row1Et.getText().toString().trim();
                 String r2 = row2Et.getText().toString().trim();
                 String spec = r2.isEmpty() ? r1 : (r1.isEmpty() ? r2 : (r1 + "\n" + r2));
@@ -7372,10 +7489,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 mSettings.setExtraKeysMode(TerminalSettings.EXTRA_KEYS_FULL);
                 mExtraKeys.setCustomSpec(spec);
                 applyExtraKeysMode(TerminalSettings.EXTRA_KEYS_FULL, true);
-                Toast.makeText(MainActivity.this, "✓ Teclas extra actualizadas.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, tr("✓ Teclas extra actualizadas.", "✓ Extra keys updated."), Toast.LENGTH_SHORT).show();
             })
-            .setNeutralButton("Estándar", null)
-            .setNegativeButton("Cancelar", null)
+            .setNeutralButton(tr("Estándar", "Standard"), null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         dlg.setOnShowListener(d -> dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
@@ -7408,13 +7525,19 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         new AlertDialog.Builder(this)
             .setTitle("📂 Storage Access Framework (SAF)")
-            .setMessage("El proveedor de archivos \"DebianTerm (Home)\" ("
-                + DebianDocumentsProvider.AUTHORITY + ") ya está activo.\n\n"
-                + "Puedes abrir, editar y guardar archivos de /root (Debian Sin Root) directamente sin copiar por /sdcard desde:\n"
-                + "• Material Files (Menú lateral → Añadir almacenamiento → Proveedor externo)\n"
-                + "• Acode / QuickEdit (Abrir archivo / Abrir carpeta → Menú lateral → DebianTerm (Home))\n"
-                + "• La app Archivos de Android")
-            .setPositiveButton("Entendido", null)
+            .setMessage(trf(
+                "El proveedor de archivos \"DebianTerm (Home)\" (%s) ya está activo.\n\n"
+                    + "Puedes abrir, editar y guardar archivos de /root (Debian Sin Root) directamente sin copiar por /sdcard desde:\n"
+                    + "• Material Files (Menú lateral → Añadir almacenamiento → Proveedor externo)\n"
+                    + "• Acode / QuickEdit (Abrir archivo / Abrir carpeta → Menú lateral → DebianTerm (Home))\n"
+                    + "• La app Archivos de Android",
+                "The file provider \"DebianTerm (Home)\" (%s) is already active.\n\n"
+                    + "You can open, edit, and save /root files (Rootless Debian) directly without copying through /sdcard from:\n"
+                    + "• Material Files (Sidebar → Add storage → External provider)\n"
+                    + "• Acode / QuickEdit (Open file / Open folder → Sidebar → DebianTerm (Home))\n"
+                    + "• Android Files app",
+                DebianDocumentsProvider.AUTHORITY))
+            .setPositiveButton(tr("Entendido", "OK"), null)
             .show();
     }
 
@@ -7433,7 +7556,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setPadding(dp(16), dp(12), dp(16), dp(8));
 
         TextView pathTv = new TextView(this);
-        pathTv.setText("Carpeta de respaldos:\n" + defaultDir.getAbsolutePath());
+        pathTv.setText(tr("Carpeta de respaldos:\n", "Backup folder:\n") + defaultDir.getAbsolutePath());
         pathTv.setTypeface(Typeface.MONOSPACE);
         pathTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         pathTv.setTextColor(Color.parseColor("#C9D1D9"));
@@ -7444,7 +7567,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final AlertDialog[] dlgHolder = new AlertDialog[1];
 
         Button bakHomeBtn = makeActionButton(
-            "💾 Respaldar Home PRoot + Ajustes (.tar.gz)",
+            tr("💾 Respaldar Home PRoot + Ajustes (.tar.gz)", "💾 Backup PRoot Home + Settings (.tar.gz)"),
             hasProotHome ? "#238636" : "#30363D",
             v -> {
                 if (dlgHolder[0] != null) dlgHolder[0].dismiss();
@@ -7459,7 +7582,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(bakHomeBtn, b1Lp);
 
         Button bakFullBtn = makeActionButton(
-            "📦 Respaldar Debian 12 PRoot completo (.tar.gz)",
+            tr("📦 Respaldar Debian 12 PRoot completo (.tar.gz)", "📦 Backup full Debian 12 PRoot (.tar.gz)"),
             hasProot ? "#1F6FEB" : "#30363D",
             v -> {
                 if (dlgHolder[0] != null) dlgHolder[0].dismiss();
@@ -7475,7 +7598,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         if (hasRootDebian) {
             Button bakRootBtn = makeActionButton(
-                "🔐 Respaldar /root (Chroot Root) a .tar.gz",
+                tr("🔐 Respaldar /root (Chroot Root) a .tar.gz", "🔐 Backup /root (Root Chroot) to .tar.gz"),
                 "#D70A53",
                 v -> {
                     if (dlgHolder[0] != null) dlgHolder[0].dismiss();
@@ -7490,7 +7613,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         Button pickRestoreBtn = makeActionButton(
-            "📂 Restaurar desde archivo (.tar.gz)...",
+            tr("📂 Restaurar desde archivo (.tar.gz)...", "📂 Restore from archive (.tar.gz)..."),
             "#21262D",
             v -> {
                 if (dlgHolder[0] != null) dlgHolder[0].dismiss();
@@ -7504,7 +7627,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(pickRestoreBtn, b4Lp);
 
         TextView listHdr = new TextView(this);
-        listHdr.setText("Respaldos encontrados (" + archives.size() + "):");
+        listHdr.setText(trf("Respaldos encontrados (%d):", "Backups found (%d):", archives.size()));
         listHdr.setTypeface(Typeface.DEFAULT_BOLD);
         listHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         listHdr.setPadding(0, dp(4), 0, dp(6));
@@ -7512,7 +7635,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         if (archives.isEmpty()) {
             TextView emptyTv = new TextView(this);
-            emptyTv.setText("Aún no hay archivos .tar.gz guardados en las carpetas de respaldo.");
+            emptyTv.setText(tr("Aún no hay archivos .tar.gz guardados en las carpetas de respaldo.", "No .tar.gz backup archives found yet."));
             emptyTv.setTextColor(Color.parseColor("#8B949E"));
             emptyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             content.addView(emptyTv);
@@ -7544,9 +7667,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
                 row.setOnClickListener(v -> {
                     String[] opts = {
-                        "Restaurar en Home PRoot (/root)",
-                        "Restaurar en Rootfs PRoot completo",
-                        "Eliminar respaldo"
+                        tr("Restaurar en Home PRoot (/root)", "Restore to PRoot Home (/root)"),
+                        tr("Restaurar en Rootfs PRoot completo", "Restore full PRoot Rootfs"),
+                        tr("Eliminar respaldo", "Delete backup")
                     };
                     new AlertDialog.Builder(MainActivity.this)
                         .setTitle(arch.getName())
@@ -7559,15 +7682,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                 confirmAndRunRestore(arch, null, true);
                             } else if (idx == 2) {
                                 new AlertDialog.Builder(MainActivity.this)
-                                    .setTitle("Eliminar respaldo")
-                                    .setMessage("¿Eliminar permanentemente " + arch.getName() + "?")
-                                    .setPositiveButton("Eliminar", (d3, w3) -> {
+                                    .setTitle(tr("Eliminar respaldo", "Delete backup"))
+                                    .setMessage(trf("¿Eliminar permanentemente %s?", "Permanently delete %s?", arch.getName()))
+                                    .setPositiveButton(tr("Eliminar", "Delete"), (d3, w3) -> {
                                         //noinspection ResultOfMethodCallIgnored
                                         arch.delete();
                                         if (dlgHolder[0] != null) dlgHolder[0].dismiss();
                                         showBackupRestoreDialog();
                                     })
-                                    .setNegativeButton("Cancelar", null)
+                                    .setNegativeButton(tr("Cancelar", "Cancel"), null)
                                     .show();
                             }
                         })
@@ -7581,35 +7704,37 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         dlgHolder[0] = new AlertDialog.Builder(this)
-            .setTitle("💾 Respaldo y Restauración (.tar.gz)")
+            .setTitle(tr("💾 Respaldo y Restauración (.tar.gz)", "💾 Backup & Restore (.tar.gz)"))
             .setView(scroll)
-            .setNegativeButton("Cerrar", null)
+            .setNegativeButton(tr("Cerrar", "Close"), null)
             .create();
         dlgHolder[0].show();
     }
 
     private void showRestoreTargetChooser(final File archiveFile, final Uri uri) {
         String[] opts = {
-            "Restaurar Home PRoot (/root) + Ajustes",
-            "Restaurar Debian 12 PRoot completo"
+            tr("Restaurar Home PRoot (/root) + Ajustes", "Restore PRoot Home (/root) + Settings"),
+            tr("Restaurar Debian 12 PRoot completo", "Restore full Debian 12 PRoot")
         };
         new AlertDialog.Builder(this)
-            .setTitle("¿Dónde restaurar este respaldo?")
+            .setTitle(tr("¿Dónde restaurar este respaldo?", "Where should this backup be restored?"))
             .setItems(opts, (d, idx) -> confirmAndRunRestore(archiveFile, uri, idx == 1))
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
     private void confirmAndRunRestore(final File archiveFile, final Uri uri, final boolean fullRootfs) {
-        String name = archiveFile != null ? archiveFile.getName() : "archivo seleccionado";
+        String name = archiveFile != null ? archiveFile.getName() : tr("archivo seleccionado", "selected archive");
         String msg = fullRootfs
-            ? ("Se extraerá '" + name + "' encima del rootfs PRoot completo (Sin Root).\n\nCierra primero sesiones PRoot activas para evitar archivos bloqueados.")
-            : ("Se restaurará '" + name + "' dentro de /root (Home PRoot) y se detectarán ajustes incluidos.");
+            ? trf("Se extraerá '%s' encima del rootfs PRoot completo (Sin Root).\n\nCierra primero sesiones PRoot activas para evitar archivos bloqueados.",
+                  "'%s' will be extracted over the full PRoot rootfs (Rootless).\n\nClose active PRoot sessions first to avoid locked files.", name)
+            : trf("Se restaurará '%s' dentro de /root (Home PRoot) y se detectarán ajustes incluidos.",
+                  "'%s' will be restored into /root (PRoot Home) and any bundled settings will be detected.", name);
         new AlertDialog.Builder(this)
-            .setTitle("Confirmar restauración")
+            .setTitle(tr("Confirmar restauración", "Confirm restore"))
             .setMessage(msg)
-            .setPositiveButton("Restaurar ahora", (d, w) -> runRestoreTask(archiveFile, uri, fullRootfs))
-            .setNegativeButton("Cancelar", null)
+            .setPositiveButton(tr("Restaurar ahora", "Restore now"), (d, w) -> runRestoreTask(archiveFile, uri, fullRootfs))
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
     }
 
@@ -7628,7 +7753,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         layout.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         final TextView msgTv = new TextView(this);
-        msgTv.setText("Creando respaldo en:\n" + outFile.getAbsolutePath());
+        msgTv.setText(tr("Creando respaldo en:\n", "Creating backup at:\n") + outFile.getAbsolutePath());
         msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         layout.addView(msgTv);
 
@@ -7637,15 +7762,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AlertDialog progDlg = new AlertDialog.Builder(this)
-            .setTitle(fullRootfs ? "Respaldando PRoot completo..." : "Respaldando Home + Ajustes...")
+            .setTitle(fullRootfs ? tr("Respaldando PRoot completo...", "Backing up full PRoot...") : tr("Respaldando Home + Ajustes...", "Backing up Home + Settings..."))
             .setView(layout)
             .setCancelable(false)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         progDlg.setOnShowListener(d -> progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
             cancelled.set(true);
-            msgTv.setText("Cancelando respaldo...");
+            msgTv.setText(tr("Cancelando respaldo...", "Cancelling backup..."));
             progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
         }));
         progDlg.show();
@@ -7659,17 +7784,18 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 skipSet,
                 cancelled,
                 (entries, bytes, entry) -> runOnUiThread(() -> msgTv.setText(
-                    "Entradas: " + entries + " (" + BackupManager.formatByteSize(bytes) + ")\n" + entry))
+                    trf("Entradas: %d (%s)\n%s", "Entries: %d (%s)\n%s", entries, BackupManager.formatByteSize(bytes), entry)))
             );
             runOnUiThread(() -> {
                 if (progDlg.isShowing()) progDlg.dismiss();
                 if (res.success) {
                     new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("✓ Respaldo completado")
-                        .setMessage("Archivo guardado:\n" + res.outputFile.getAbsolutePath()
-                            + "\n\nEntradas: " + res.entriesCount
-                            + "\nTamaño comprimido: " + BackupManager.formatByteSize(res.archiveBytes))
-                        .setPositiveButton("Listo", null)
+                        .setTitle(tr("✓ Respaldo completado", "✓ Backup completed"))
+                        .setMessage(trf(
+                            "Archivo guardado:\n%s\n\nEntradas: %d\nTamaño comprimido: %s",
+                            "Archive saved:\n%s\n\nEntries: %d\nCompressed size: %s",
+                            res.outputFile.getAbsolutePath(), res.entriesCount, BackupManager.formatByteSize(res.archiveBytes)))
+                        .setPositiveButton(tr("Listo", "Done"), null)
                         .show();
                 } else {
                     Toast.makeText(MainActivity.this, res.message, Toast.LENGTH_LONG).show();
@@ -7681,16 +7807,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     private void runRootHomeBackupTask(final String chrootPath) {
         final File outDir = BackupManager.getDefaultBackupDir(this);
         final File outFile = new File(outDir, BackupManager.buildArchiveFilename("root-home"));
-        Toast.makeText(this, "Generando respaldo de " + chrootPath + "/root...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, trf("Generando respaldo de %s/root...", "Creating backup of %s/root...", chrootPath), Toast.LENGTH_SHORT).show();
         mBgExecutor.execute(() -> {
             final BackupManager.BackupResult res = BackupManager.backupRootHome(chrootPath, outFile);
             runOnUiThread(() -> {
                 if (res.success) {
                     new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("✓ Respaldo Root /root listo")
-                        .setMessage("Archivo guardado:\n" + res.outputFile.getAbsolutePath()
-                            + "\nTamaño: " + BackupManager.formatByteSize(res.archiveBytes))
-                        .setPositiveButton("Listo", null)
+                        .setTitle(tr("✓ Respaldo Root /root listo", "✓ Root /root backup ready"))
+                        .setMessage(trf("Archivo guardado:\n%s\nTamaño: %s", "Archive saved:\n%s\nSize: %s",
+                            res.outputFile.getAbsolutePath(), BackupManager.formatByteSize(res.archiveBytes)))
+                        .setPositiveButton(tr("Listo", "Done"), null)
                         .show();
                 } else {
                     Toast.makeText(MainActivity.this, res.message, Toast.LENGTH_LONG).show();
@@ -7708,7 +7834,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         layout.setPadding(dp(18), dp(14), dp(18), dp(10));
 
         final TextView msgTv = new TextView(this);
-        msgTv.setText("Extrayendo respaldo en " + targetDir.getAbsolutePath() + "...");
+        msgTv.setText(trf("Extrayendo respaldo en %s...", "Extracting backup to %s...", targetDir.getAbsolutePath()));
         msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         layout.addView(msgTv);
 
@@ -7717,15 +7843,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AlertDialog progDlg = new AlertDialog.Builder(this)
-            .setTitle("Restaurando respaldo...")
+            .setTitle(tr("Restaurando respaldo...", "Restoring backup..."))
             .setView(layout)
             .setCancelable(false)
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .create();
 
         progDlg.setOnShowListener(d -> progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
             cancelled.set(true);
-            msgTv.setText("Cancelando restauración...");
+            msgTv.setText(tr("Cancelando restauración...", "Cancelling restore..."));
             progDlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
         }));
         progDlg.show();
@@ -7735,17 +7861,17 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             if (archiveFile != null) {
                 res = BackupManager.restoreTarGz(archiveFile, targetDir, cancelled,
                     (entries, bytes, entry) -> runOnUiThread(() ->
-                        msgTv.setText("Entradas restauradas: " + entries
-                            + " (" + BackupManager.formatByteSize(bytes) + ")")));
+                        msgTv.setText(trf("Entradas restauradas: %d (%s)", "Restored entries: %d (%s)",
+                            entries, BackupManager.formatByteSize(bytes)))));
             } else {
                 try (InputStream is = getContentResolver().openInputStream(uri)) {
                     res = BackupManager.restoreTarGz(is, targetDir, cancelled,
                         (entries, bytes, entry) -> runOnUiThread(() ->
-                            msgTv.setText("Entradas restauradas: " + entries
-                                + " (" + BackupManager.formatByteSize(bytes) + ")")));
+                            msgTv.setText(trf("Entradas restauradas: %d (%s)", "Restored entries: %d (%s)",
+                                entries, BackupManager.formatByteSize(bytes)))));
                 } catch (IOException e) {
                     res = new BackupManager.RestoreResult(false, 0L, null,
-                        "Error abriendo URI: " + e.getMessage());
+                        tr("Error abriendo URI: ", "Error opening URI: ") + e.getMessage());
                 }
             }
 
@@ -7775,9 +7901,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 }
                 if (finalRes.metadataBytes != null && finalRes.metadataBytes.length > 0) {
                     new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("✓ Respaldo restaurado (" + finalRes.entriesCount + " entradas)")
-                        .setMessage("Este respaldo contiene tu configuración previa de DebianTerm (tema, fuente, tamaño, teclas extra y snippets).\n\n¿Deseas restaurar también esos ajustes?")
-                        .setPositiveButton("Aplicar ajustes", (d2, w2) -> {
+                        .setTitle(trf("✓ Respaldo restaurado (%d entradas)", "✓ Backup restored (%d entries)", finalRes.entriesCount))
+                        .setMessage(tr(
+                            "Este respaldo contiene tu configuración previa de DebianTerm (tema, fuente, tamaño, teclas extra y snippets).\n\n¿Deseas restaurar también esos ajustes?",
+                            "This backup includes your previous DebianTerm settings (theme, font, size, extra keys, and snippets).\n\nRestore those settings as well?"))
+                        .setPositiveButton(tr("Aplicar ajustes", "Apply settings"), (d2, w2) -> {
+                            String prevLang = mSettings.getAppLanguage();
                             if (mSettings.importMetadataBytes(finalRes.metadataBytes)) {
                                 applyColorScheme(mSettings.getColorSchemeId());
                                 applyTerminalFont();
@@ -7787,14 +7916,18 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                 mExtraKeys.setHapticEnabled(mSettings.isHapticEnabled());
                                 applySixelSettingToAllSessions();
                                 Toast.makeText(MainActivity.this,
-                                    "✓ Archivos y ajustes restaurados.", Toast.LENGTH_SHORT).show();
+                                    tr("✓ Archivos y ajustes restaurados.", "✓ Files and settings restored."), Toast.LENGTH_SHORT).show();
+                                if (!prevLang.equals(mSettings.getAppLanguage())) {
+                                    if (mService != null) mService.refreshNotificationLocale();
+                                    recreate();
+                                }
                             }
                         })
-                        .setNegativeButton("Solo archivos", null)
+                        .setNegativeButton(tr("Solo archivos", "Files only"), null)
                         .show();
                 } else {
                     Toast.makeText(MainActivity.this,
-                        "✓ Restauración completada (" + finalRes.entriesCount + " entradas).",
+                        trf("✓ Restauración completada (%d entradas).", "✓ Restore completed (%d entries).", finalRes.entriesCount),
                         Toast.LENGTH_LONG).show();
                 }
             });
@@ -7815,7 +7948,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void testDemoSixelInTerminal() {
         if (mCurrentSession == null || mCurrentSession.getEmulator() == null) {
-            Toast.makeText(this, "Abre una sesión de terminal primero para visualizar Sixel.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, tr("Abre una sesión de terminal primero para visualizar Sixel.", "Open a terminal session first to view Sixel."), Toast.LENGTH_LONG).show();
             return;
         }
         if (!mSettings.isSixelEnabled()) {
@@ -7842,25 +7975,25 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setPadding(dp(16), dp(12), dp(16), dp(8));
 
         final Switch enableSwitch = new Switch(this);
-        enableSwitch.setText("Ejecutar script automáticamente al encender Android (BOOT_COMPLETED)");
+        enableSwitch.setText(tr("Ejecutar script automáticamente al encender Android (BOOT_COMPLETED)", "Run script automatically on Android boot (BOOT_COMPLETED)"));
         enableSwitch.setChecked(mSettings.isBootAutostartEnabled());
         content.addView(enableSwitch);
 
         TextView tgtHdr = new TextView(this);
-        tgtHdr.setText("Entorno objetivo al arrancar:");
+        tgtHdr.setText(tr("Entorno objetivo al arrancar:", "Target environment on boot:"));
         tgtHdr.setTypeface(Typeface.DEFAULT_BOLD);
         tgtHdr.setPadding(0, dp(10), 0, dp(4));
         content.addView(tgtHdr);
 
         RadioGroup targetGroup = new RadioGroup(this);
         final RadioButton rbAuto = new RadioButton(this);
-        rbAuto.setText("Automático (según entorno preferido instalado)");
+        rbAuto.setText(tr("Automático (según entorno preferido instalado)", "Automatic (based on preferred installed space)"));
         rbAuto.setId(View.generateViewId());
         final RadioButton rbRoot = new RadioButton(this);
-        rbRoot.setText("Camino 1 • Con Root (Chroot)");
+        rbRoot.setText(tr("Camino 1 • Con Root (Chroot)", "Path 1 • Root (Chroot)"));
         rbRoot.setId(View.generateViewId());
         final RadioButton rbProot = new RadioButton(this);
-        rbProot.setText("Camino 2 • Sin Root (PRoot)");
+        rbProot.setText(tr("Camino 2 • Sin Root (PRoot)", "Path 2 • Rootless (PRoot)"));
         rbProot.setId(View.generateViewId());
         targetGroup.addView(rbAuto);
         targetGroup.addView(rbRoot);
@@ -7877,19 +8010,19 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.addView(targetGroup);
 
         final Switch wakeSwitch = new Switch(this);
-        wakeSwitch.setText("Activar Wake Lock (CPU + WiFi) en autoarranque");
+        wakeSwitch.setText(tr("Activar Wake Lock (CPU + WiFi) en autoarranque", "Enable Wake Lock (CPU + WiFi) on autostart"));
         wakeSwitch.setPadding(0, dp(8), 0, dp(4));
         wakeSwitch.setChecked(mSettings.isBootAutostartWakeLock());
         content.addView(wakeSwitch);
 
         final Switch keepSwitch = new Switch(this);
-        keepSwitch.setText("Mantener sesión abierta al finalizar (/bin/bash)");
+        keepSwitch.setText(tr("Mantener sesión abierta al finalizar (/bin/bash)", "Keep session open when finished (/bin/bash)"));
         keepSwitch.setPadding(0, dp(4), 0, dp(8));
         keepSwitch.setChecked(mSettings.isBootAutostartKeepSession());
         content.addView(keepSwitch);
 
         TextView scriptHdr = new TextView(this);
-        scriptHdr.setText("Script POSIX de arranque (/root/.debianterm/boot/*.sh también se ejecuta):");
+        scriptHdr.setText(tr("Script POSIX de arranque (/root/.debianterm/boot/*.sh también se ejecuta):", "POSIX boot script (/root/.debianterm/boot/*.sh also runs):"));
         scriptHdr.setTypeface(Typeface.DEFAULT_BOLD);
         scriptHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         content.addView(scriptHdr);
@@ -7912,9 +8045,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         TextView hintTv = new TextView(this);
         String dozeNote = DebianTermService.isIgnoringBatteryOptimizations(this)
-            ? "✓ Batería sin restricciones (listo para segundo plano)."
-            : "⚠ Recomendado desactivar optimización de batería (Doze) para evitar cierres en segundo plano.";
-        hintTv.setText("Logs en: ~/.debianterm/logs/boot-*.log\n" + dozeNote);
+            ? tr("✓ Batería sin restricciones (listo para segundo plano).", "✓ Unrestricted battery (ready for background execution).")
+            : tr("⚠ Recomendado desactivar optimización de batería (Doze) para evitar cierres en segundo plano.",
+                 "⚠ Disabling battery optimization (Doze) is recommended to prevent background kills.");
+        hintTv.setText(tr("Logs en: ~/.debianterm/logs/boot-*.log\n", "Logs at: ~/.debianterm/logs/boot-*.log\n") + dozeNote);
         hintTv.setTextColor(Color.parseColor("#8B949E"));
         hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         content.addView(hintTv);
@@ -7934,18 +8068,18 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         };
 
         AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("🚀 Autoarranque al encender Android")
+            .setTitle(tr("🚀 Autoarranque al encender Android", "🚀 Autostart on Android boot"))
             .setView(scroll)
-            .setPositiveButton("Guardar", (d, w) -> {
+            .setPositiveButton(tr("Guardar", "Save"), (d, w) -> {
                 saveBootPrefs.run();
                 Toast.makeText(MainActivity.this,
                     mSettings.isBootAutostartEnabled()
-                        ? "✓ Autoarranque activado y guardado."
-                        : "✓ Configuración guardada (Autoarranque desactivado).",
+                        ? tr("✓ Autoarranque activado y guardado.", "✓ Autostart enabled and saved.")
+                        : tr("✓ Configuración guardada (Autoarranque desactivado).", "✓ Settings saved (Autostart disabled)."),
                     Toast.LENGTH_SHORT).show();
             })
-            .setNeutralButton("▶ Probar ahora", null)
-            .setNegativeButton("Cerrar", null)
+            .setNeutralButton(tr("▶ Probar ahora", "▶ Test now"), null)
+            .setNegativeButton(tr("Cerrar", "Close"), null)
             .create();
 
         dlg.setOnShowListener(d -> dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
@@ -7958,10 +8092,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private void testBootAutostartNow() {
         if (mService == null) {
-            Toast.makeText(this, "Servicio no enlazado aún.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Servicio no enlazado aún.", "Service not bound yet."), Toast.LENGTH_SHORT).show();
             return;
         }
-        Toast.makeText(this, "Iniciando prueba de script de autoarranque...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, tr("Iniciando prueba de script de autoarranque...", "Starting boot autostart script test..."), Toast.LENGTH_SHORT).show();
         final String targetPref = mSettings.getBootAutostartTarget();
         final String preferredInstallMode = mSettings.getInstallMode();
         final String chrootPath = mSettings.getChrootPath();
@@ -7983,13 +8117,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             runOnUiThread(() -> {
                 if (useRoot == null) {
                     Toast.makeText(MainActivity.this,
-                        "No hay entorno Debian 12 listo para el modo seleccionado (" + targetPref + ").",
+                        trf("No hay entorno Debian 12 listo para el modo seleccionado (%s).", "No Debian 12 environment ready for selected mode (%s).", targetPref),
                         Toast.LENGTH_LONG).show();
                     return;
                 }
                 String bootCmd = BootReceiver.buildBootCommand(
                     mSettings.getBootAutostartScript(), mSettings.isBootAutostartKeepSession());
-                String label = "Autoarranque (" + (useRoot ? "Root" : "Sin Root") + ")";
+                String label = tr("Autoarranque (", "Autostart (") + (useRoot ? "Root" : tr("Sin Root", "Rootless")) + ")";
                 showTerminalView();
                 TerminalSession session = mService.createDebianCommandSession(
                     useRoot, chrootPath, scriptPath, bootCmd, label, MainActivity.this);
@@ -8110,13 +8244,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         String stored = mTerminalView.getStoredSelectedText();
         mPendingContextUrl = extractFirstUrl(stored);
         if (mPendingContextUrl != null) {
-            menu.add(Menu.NONE, CTX_COPY_URL, Menu.NONE, "Abrir URL");
+            menu.add(Menu.NONE, CTX_COPY_URL, Menu.NONE, tr("Abrir URL", "Open URL"));
         }
         if (!TextUtils.isEmpty(stored)) {
-            menu.add(Menu.NONE, CTX_SHARE_TEXT, Menu.NONE, "Compartir selección");
+            menu.add(Menu.NONE, CTX_SHARE_TEXT, Menu.NONE, tr("Compartir selección", "Share selection"));
         }
-        menu.add(Menu.NONE, CTX_PASTE, Menu.NONE, "Pegar");
-        menu.add(Menu.NONE, CTX_RESET_TERM, Menu.NONE, "Reiniciar estado de terminal");
+        menu.add(Menu.NONE, CTX_PASTE, Menu.NONE, tr("Pegar", "Paste"));
+        menu.add(Menu.NONE, CTX_RESET_TERM, Menu.NONE, tr("Reiniciar estado de terminal", "Reset terminal state"));
     }
 
     @Override
@@ -8126,7 +8260,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(mPendingContextUrl)));
             } catch (Exception e) {
-                Toast.makeText(this, "No se pudo abrir la URL", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, tr("No se pudo abrir la URL", "Could not open URL"), Toast.LENGTH_SHORT).show();
             }
             return true;
         } else if (id == CTX_SHARE_TEXT) {
@@ -8135,7 +8269,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Intent share = new Intent(Intent.ACTION_SEND);
                 share.setType("text/plain");
                 share.putExtra(Intent.EXTRA_TEXT, stored);
-                startActivity(Intent.createChooser(share, "Compartir texto"));
+                startActivity(Intent.createChooser(share, tr("Compartir texto", "Share text")));
             }
             return true;
         } else if (id == CTX_PASTE) {
@@ -8301,10 +8435,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             }
             if (exitStatus == -9 && Build.VERSION.SDK_INT >= PhantomProcessManager.MIN_AFFECTED_API && isTerminalVisible()) {
                 new AlertDialog.Builder(this)
-                    .setTitle("Sesión cerrada por Android (signal 9)")
-                    .setMessage("Es muy probable que el Phantom Process Killer de Android haya detenido esta sesión en segundo plano.\n\n¿Quieres ver cómo desactivarlo?")
-                    .setPositiveButton("Corregir / Ver guía", (d, w) -> showPhantomKillerDialog())
-                    .setNegativeButton("Cerrar aviso", null)
+                    .setTitle(tr("Sesión cerrada por Android (signal 9)", "Session killed by Android (signal 9)"))
+                    .setMessage(tr(
+                        "Es muy probable que el Phantom Process Killer de Android haya detenido esta sesión en segundo plano.\n\n¿Quieres ver cómo desactivarlo?",
+                        "Android's Phantom Process Killer likely terminated this background session.\n\nView how to disable it?"))
+                    .setPositiveButton(tr("Corregir / Ver guía", "Fix / View guide"), (d, w) -> showPhantomKillerDialog())
+                    .setNegativeButton(tr("Cerrar aviso", "Dismiss"), null)
                     .show();
             }
             mService.onSessionStateChanged();
@@ -8319,7 +8455,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("DebianTerm", text));
-            Toast.makeText(this, "Copiado al portapapeles", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Copiado al portapapeles", "Copied to clipboard"), Toast.LENGTH_SHORT).show();
         }
     }
 

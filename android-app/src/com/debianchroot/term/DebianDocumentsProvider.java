@@ -103,13 +103,24 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
 
     @Override
     public boolean onCreate() {
+        Context ctx = getContext();
+        if (ctx != null) {
+            AppI18n.wrapContext(ctx);
+        }
         return true;
+    }
+
+    private void syncLocaleFromPrefs() {
+        Context ctx = getContext();
+        if (ctx != null) {
+            AppI18n.wrapContext(ctx);
+        }
     }
 
     private File getHomeBaseDir() throws FileNotFoundException {
         Context ctx = getContext();
         if (ctx == null) {
-            throw new FileNotFoundException("Contexto no disponible");
+            throw new FileNotFoundException(AppI18n.tr("Contexto no disponible", "Context unavailable"));
         }
         return new File(ProotManager.getRootfsDir(ctx), "root");
     }
@@ -129,13 +140,14 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
         }
         File target = resolveDocumentFile(baseDir, documentId);
         if (target == null || !target.exists()) {
-            throw new FileNotFoundException("Documento no encontrado: " + documentId);
+            throw new FileNotFoundException(AppI18n.tr("Documento no encontrado: ", "Document not found: ") + documentId);
         }
         return target;
     }
 
     @Override
     public Cursor queryRoots(String[] projection) throws FileNotFoundException {
+        syncLocaleFromPrefs();
         Context ctx = getContext();
         MatrixCursor result = new MatrixCursor(projection != null ? projection : DEFAULT_ROOT_PROJECTION);
         MatrixCursor.RowBuilder row = result.newRow();
@@ -150,8 +162,8 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
         row.add(Root.COLUMN_ICON, R.drawable.ic_launcher);
         row.add(Root.COLUMN_TITLE, "DebianTerm (Home)");
         row.add(Root.COLUMN_SUMMARY, installed
-            ? "/root (Debian 12 Sin Root)"
-            : "Instala Debian 12 Sin Root primero");
+            ? AppI18n.tr("/root (Debian 12 Sin Root)", "/root (Rootless Debian 12)")
+            : AppI18n.tr("Instala Debian 12 Sin Root primero", "Install Rootless Debian 12 first"));
         row.add(Root.COLUMN_DOCUMENT_ID, DOC_ID_PREFIX);
         row.add(Root.COLUMN_AVAILABLE_BYTES, availableBytes);
         return result;
@@ -159,6 +171,7 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
 
     @Override
     public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
+        syncLocaleFromPrefs();
         MatrixCursor result = new MatrixCursor(projection != null ? projection : DEFAULT_DOCUMENT_PROJECTION);
         File baseDir = getHomeBaseDir();
         if (DOC_ID_PREFIX.equals(documentId) && !baseDir.exists()) {
@@ -169,7 +182,7 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
             MatrixCursor.RowBuilder row = result.newRow();
             row.add(Document.COLUMN_DOCUMENT_ID, DOC_ID_PREFIX);
             row.add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR);
-            row.add(Document.COLUMN_DISPLAY_NAME, "Home (/root - Sin instalar)");
+            row.add(Document.COLUMN_DISPLAY_NAME, AppI18n.tr("Home (/root - Sin instalar)", "Home (/root - Not installed)"));
             row.add(Document.COLUMN_LAST_MODIFIED, System.currentTimeMillis());
             row.add(Document.COLUMN_FLAGS, 0);
             row.add(Document.COLUMN_SIZE, 0L);
@@ -200,7 +213,7 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
 
         File parent = resolveOrThrow(parentDocumentId);
         if (!parent.isDirectory()) {
-            throw new FileNotFoundException("El documento padre no es un directorio: " + parentDocumentId);
+            throw new FileNotFoundException(AppI18n.tr("El documento padre no es un directorio: ", "Parent document is not a directory: ") + parentDocumentId);
         }
         File[] children = parent.listFiles();
         if (children != null) {
@@ -264,7 +277,7 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
     ) throws FileNotFoundException {
         File file = resolveOrThrow(documentId);
         if (file.isDirectory()) {
-            throw new FileNotFoundException("No se puede abrir un directorio como flujo: " + documentId);
+            throw new FileNotFoundException(AppI18n.tr("No se puede abrir un directorio como flujo: ", "Cannot open a directory as a stream: ") + documentId);
         }
         int accessMode = ParcelFileDescriptor.parseMode(mode);
         return ParcelFileDescriptor.open(file, accessMode);
@@ -277,7 +290,7 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
         String displayName
     ) throws FileNotFoundException {
         if (!isValidChildName(displayName)) {
-            throw new IllegalArgumentException("Nombre de archivo inválido: " + displayName);
+            throw new IllegalArgumentException(AppI18n.tr("Nombre de archivo inválido: ", "Invalid filename: ") + displayName);
         }
         File baseDir = getHomeBaseDir();
         if (!baseDir.exists() && DOC_ID_PREFIX.equals(parentDocumentId) && isRootfsPresent()) {
@@ -286,7 +299,7 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
         }
         File parent = resolveOrThrow(parentDocumentId);
         if (!parent.isDirectory()) {
-            throw new FileNotFoundException("El padre no es un directorio: " + parentDocumentId);
+            throw new FileNotFoundException(AppI18n.tr("El padre no es un directorio: ", "Parent is not a directory: ") + parentDocumentId);
         }
         boolean createDir = Document.MIME_TYPE_DIR.equals(mimeType);
         File target = deduplicateFile(parent, displayName, createDir);
@@ -294,22 +307,22 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
         // Verify target resolves cleanly inside baseDir
         String newDocId = buildLogicalDocId(baseDir, parent, target.getName());
         if (newDocId == null) {
-            throw new FileNotFoundException("Ruta destino inválida");
+            throw new FileNotFoundException(AppI18n.tr("Ruta destino inválida", "Invalid target path"));
         }
 
         if (createDir) {
             if (!target.mkdir()) {
-                throw new FileNotFoundException("No se pudo crear carpeta: " + target.getName());
+                throw new FileNotFoundException(AppI18n.tr("No se pudo crear carpeta: ", "Could not create folder: ") + target.getName());
             }
             TarExtractor.setMode(target, 0755);
         } else {
             try {
                 if (!target.createNewFile()) {
-                    throw new FileNotFoundException("No se pudo crear archivo: " + target.getName());
+                    throw new FileNotFoundException(AppI18n.tr("No se pudo crear archivo: ", "Could not create file: ") + target.getName());
                 }
                 TarExtractor.setMode(target, 0644);
             } catch (IOException e) {
-                throw new FileNotFoundException("Error creando archivo: " + e.getMessage());
+                throw new FileNotFoundException(AppI18n.tr("Error creando archivo: ", "Error creating file: ") + e.getMessage());
             }
         }
         notifyChildChange(parentDocumentId);
@@ -319,23 +332,23 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
     @Override
     public String renameDocument(String documentId, String displayName) throws FileNotFoundException {
         if (DOC_ID_PREFIX.equals(documentId)) {
-            throw new IllegalArgumentException("No se puede renombrar la raíz Home");
+            throw new IllegalArgumentException(AppI18n.tr("No se puede renombrar la raíz Home", "Cannot rename the Home root"));
         }
         if (!isValidChildName(displayName)) {
-            throw new IllegalArgumentException("Nombre inválido: " + displayName);
+            throw new IllegalArgumentException(AppI18n.tr("Nombre inválido: ", "Invalid name: ") + displayName);
         }
         File baseDir = getHomeBaseDir();
         File src = resolveOrThrow(documentId);
         File parent = src.getParentFile();
         if (parent == null) {
-            throw new FileNotFoundException("Sin directorio padre");
+            throw new FileNotFoundException(AppI18n.tr("Sin directorio padre", "Missing parent directory"));
         }
         File dst = new File(parent, displayName);
         if (dst.exists() || TarExtractor.isSymlink(dst)) {
-            throw new IllegalStateException("Ya existe un elemento llamado: " + displayName);
+            throw new IllegalStateException(AppI18n.tr("Ya existe un elemento llamado: ", "An item with this name already exists: ") + displayName);
         }
         if (!src.renameTo(dst)) {
-            throw new FileNotFoundException("No se pudo renombrar " + src.getName());
+            throw new FileNotFoundException(AppI18n.tr("No se pudo renombrar ", "Could not rename ") + src.getName());
         }
         String parentDocId = buildDocumentId(baseDir, parent);
         if (parentDocId != null) {
@@ -343,7 +356,7 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
         }
         String newDocId = buildLogicalDocId(baseDir, parent, dst.getName());
         if (newDocId == null) {
-            throw new FileNotFoundException("No se pudo construir ID tras renombrar");
+            throw new FileNotFoundException(AppI18n.tr("No se pudo construir ID tras renombrar", "Could not build document ID after rename"));
         }
         return newDocId;
     }
@@ -351,14 +364,14 @@ public final class DebianDocumentsProvider extends DocumentsProvider {
     @Override
     public void deleteDocument(String documentId) throws FileNotFoundException {
         if (DOC_ID_PREFIX.equals(documentId)) {
-            throw new IllegalArgumentException("No se puede eliminar la raíz Home (/root)");
+            throw new IllegalArgumentException(AppI18n.tr("No se puede eliminar la raíz Home (/root)", "Cannot delete the Home root (/root)"));
         }
         File baseDir = getHomeBaseDir();
         File target = resolveOrThrow(documentId);
         File parent = target.getParentFile();
         // deleteRecursivelyNoFollow safely unlinks symlinks without traversing targets
         if (!TarExtractor.deleteRecursivelyNoFollow(target)) {
-            throw new FileNotFoundException("No se pudo eliminar: " + target.getName());
+            throw new FileNotFoundException(AppI18n.tr("No se pudo eliminar: ", "Could not delete: ") + target.getName());
         }
         if (parent != null) {
             String parentDocId = buildDocumentId(baseDir, parent);
