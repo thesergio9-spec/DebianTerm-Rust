@@ -53,6 +53,7 @@ impl TerminalRow {
         self.text.clear();
         self.text.resize(self.columns, ' ');
         self.space_used = self.columns;
+        self.line_wrap = false;
         self.has_non_ascii = false;
         self.styles.fill(style);
     }

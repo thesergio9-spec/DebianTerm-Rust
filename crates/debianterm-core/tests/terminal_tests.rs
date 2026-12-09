@@ -180,3 +180,37 @@ fn csi_su_updates_scroll_counter_only_on_full_screen() {
     emu.append(b"\x1b[2;10r\x1b[2S");
     assert_eq!(emu.get_scroll_counter(), 0);
 }
+
+#[test]
+fn clean_multiline_copy_clears_stale_wrap_and_padding_spaces() {
+    let mut emu = TerminalEmulator::new(RecordingOutput::default(), 20, 6, 10, 20, Some(100));
+    emu.append(b"12345678901234567890EXTRA");
+    assert!(emu.screen().get_line_wrap(0));
+
+    // CSI 2 J must clear stale line_wrap so redrawing shorter lines never leaks trailing spaces.
+    emu.append(b"\x1b[2J\x1b[HHola\r\nMundo");
+    assert!(!emu.screen().get_line_wrap(0));
+    assert_eq!(emu.screen().get_selected_text(0, 0, 19, 1, true, false), "Hola\nMundo");
+
+    // CSI 2 K must also clear stale line_wrap.
+    emu.append(b"\x1b[3;1HABCDEFGHIJKLMNOPQRSTUVWX");
+    assert!(emu.screen().get_line_wrap(2));
+    emu.append(b"\x1b[3;1H\x1b[2KLineaA\r\nLineaB");
+    assert!(!emu.screen().get_line_wrap(2));
+    assert_eq!(emu.screen().get_selected_text(0, 2, 19, 3, true, false), "LineaA\nLineaB");
+
+    // Mid-word URL wrap joins without spaces; single trailing space joins with 1 space;
+    // TUI-padded wrapped row (2+ trailing spaces) trims padding and emits newline.
+    emu.append(b"\x1b[2J\x1b[Hhttps://example.com/path\r\n");
+    assert_eq!(emu.screen().get_selected_text(0, 0, 19, 1, true, false), "https://example.com/path");
+
+    emu.append(b"\x1b[2J\x1b[Hhello world this is fine\r\n");
+    assert_eq!(emu.screen().get_selected_text(0, 0, 19, 1, true, false), "hello world this is fine");
+
+    emu.append(b"\x1b[2J\x1b[HTexto               Siguiente");
+    assert_eq!(emu.screen().get_selected_text(0, 0, 19, 1, true, false), "Texto\nSiguiente");
+
+    // Trailing NBSP (\u{00A0}) must be trimmed cleanly.
+    emu.append("\x1b[2J\x1b[Hcmd   \u{00A0}\r\nnext".as_bytes());
+    assert_eq!(emu.screen().get_selected_text(0, 0, 19, 1, true, false), "cmd\nnext");
+}

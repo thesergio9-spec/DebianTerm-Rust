@@ -65,6 +65,12 @@ public final class TerminalBuffer {
         return getSelectedText(selX1, selY1, selX2, selY2, joinBackLines, false);
     }
 
+    private static boolean isHorizontalSpace(char c) {
+        return c == ' ' || c == '\t' || c == '\u00A0'
+            || (c >= '\u2000' && c <= '\u200B')
+            || c == '\u202F' || c == '\u205F' || c == '\u3000';
+    }
+
     public String getSelectedText(int selX1, int selY1, int selX2, int selY2, boolean joinBackLines, boolean joinFullLines) {
         final StringBuilder builder = new StringBuilder();
         final int columns = mColumns;
@@ -89,25 +95,40 @@ public final class TerminalBuffer {
                 x2Index = lineObject.findStartOfColumn(x2 + 1);
             }
             char[] line = lineObject.mText;
-            int lastPrintingCharIndex = -1;
-            int i;
+            int lastNonSpaceIndex = -1;
+            for (int i = x1Index; i < x2Index; ++i) {
+                if (!isHorizontalSpace(line[i])) lastNonSpaceIndex = i;
+            }
+
             boolean rowLineWrap = getLineWrap(row);
-            if (rowLineWrap && x2 == columns) {
-                // If the line was wrapped, we shouldn't lose trailing space:
-                lastPrintingCharIndex = x2Index - 1;
-            } else {
-                for (i = x1Index; i < x2Index; ++i) {
-                    char c = line[i];
-                    if (c != ' ') lastPrintingCharIndex = i;
+            boolean effectiveLineWrap = rowLineWrap;
+            int lastPrintingCharIndex;
+            if (rowLineWrap && x2 == columns && row < selY2 && joinBackLines) {
+                if (lastNonSpaceIndex == -1) {
+                    // Blank wrapped row: avoid emitting full-width padding spaces.
+                    lastPrintingCharIndex = -1;
+                    effectiveLineWrap = false;
+                } else {
+                    int trailingSpaces = (x2Index - 1) - lastNonSpaceIndex;
+                    if (trailingSpaces <= 1) {
+                        // Preserve exact mid-word wrap (0) or single word-boundary space (1).
+                        lastPrintingCharIndex = x2Index - 1;
+                    } else {
+                        // 2+ trailing spaces indicate TUI/background padding, not a wrapped word.
+                        lastPrintingCharIndex = lastNonSpaceIndex;
+                        effectiveLineWrap = false;
+                    }
                 }
+            } else {
+                lastPrintingCharIndex = lastNonSpaceIndex;
             }
 
             int len = lastPrintingCharIndex - x1Index + 1;
             if (lastPrintingCharIndex != -1 && len > 0)
                 builder.append(line, x1Index, len);
 
-            boolean lineFillsWidth = lastPrintingCharIndex == x2Index - 1;
-            if ((!joinBackLines || !rowLineWrap) && (!joinFullLines || !lineFillsWidth)
+            boolean lineFillsWidth = lastPrintingCharIndex != -1 && lastPrintingCharIndex == x2Index - 1;
+            if ((!joinBackLines || !effectiveLineWrap) && (!joinFullLines || !lineFillsWidth)
                 && row < selY2 && row < mScreenRows - 1) builder.append('\n');
         }
         return builder.toString();
@@ -511,9 +532,12 @@ public final class TerminalBuffer {
             throw new IllegalArgumentException(
                 "Illegal arguments! blockSet(" + sx + ", " + sy + ", " + w + ", " + h + ", " + val + ", " + mColumns + ", " + mScreenRows + ")");
         }
-        for (int y = 0; y < h; y++)
+        boolean clearWrap = (val == ' ' && sx + w == mColumns);
+        for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++)
                 setChar(sx + x, sy + y, val, style);
+            if (clearWrap) clearLineWrap(sy + y);
+        }
     }
 
     public TerminalRow allocateFullLineIfNecessary(int row) {

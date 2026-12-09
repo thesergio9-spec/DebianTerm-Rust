@@ -194,6 +194,7 @@ impl TerminalBuffer {
             return;
         }
         let clearing_full_row = sx == 0 && w == self.columns && val == ' ' as u32;
+        let clear_wrap = val == ' ' as u32 && sx + w == self.columns;
         for row_off in 0..h {
             let ext_row = sy + row_off as i32;
             let row = self.allocate_full_line(ext_row);
@@ -202,6 +203,9 @@ impl TerminalBuffer {
             } else {
                 for col in sx..sx + w {
                     row.set_char(col, val, style);
+                }
+                if clear_wrap {
+                    row.line_wrap = false;
                 }
             }
         }
@@ -294,6 +298,7 @@ impl TerminalBuffer {
             let x1 = if row == y1 { (sel_x1.max(0) as usize).min(cols) } else { 0 };
             let x2 = if row == y2 { ((sel_x2.max(0) as usize) + 1).min(cols) } else { cols };
             let row_line_wrap = self.get_line_wrap(row);
+            let mut effective_line_wrap = row_line_wrap;
             let mut last_printing_idx: Option<usize> = None;
             let mut start_idx = 0usize;
             let mut end_idx = 0usize;
@@ -304,26 +309,35 @@ impl TerminalBuffer {
                 if end_idx == start_idx && x2 < cols {
                     end_idx = if x2 + 1 < cols { line.find_start_of_column(x2 + 1) } else { line.space_used };
                 }
-                if row_line_wrap && x2 == cols {
-                    last_printing_idx = end_idx.checked_sub(1);
-                } else {
-                    for (idx, &c) in line.text[start_idx..end_idx].iter().enumerate() {
-                        if c != ' ' {
-                            last_printing_idx = Some(start_idx + idx);
-                        }
+                let mut last_non_ws: Option<usize> = None;
+                for (idx, &c) in line.text[start_idx..end_idx].iter().enumerate() {
+                    if !is_horizontal_space(c) {
+                        last_non_ws = Some(start_idx + idx);
                     }
+                }
+                if row_line_wrap && x2 == cols && row < y2 && join_back_lines {
+                    if let Some(non_ws) = last_non_ws {
+                        if end_idx.saturating_sub(1).saturating_sub(non_ws) <= 1 {
+                            last_printing_idx = end_idx.checked_sub(1);
+                        } else {
+                            last_printing_idx = Some(non_ws);
+                            effective_line_wrap = false;
+                        }
+                    } else {
+                        effective_line_wrap = false;
+                    }
+                } else {
+                    last_printing_idx = last_non_ws;
                 }
                 if let Some(last) = last_printing_idx {
                     if last >= start_idx {
-                        for &c in &line.text[start_idx..=last] {
-                            builder.push(c);
-                        }
+                        builder.extend(&line.text[start_idx..=last]);
                     }
                 }
             }
 
             let line_fills_width = end_idx > start_idx && last_printing_idx == Some(end_idx - 1);
-            if (!join_back_lines || !row_line_wrap)
+            if (!join_back_lines || !effective_line_wrap)
                 && (!join_full_lines || !line_fills_width)
                 && row < y2
                 && row < self.screen_rows as i32 - 1
@@ -378,4 +392,9 @@ impl TerminalBuffer {
     pub fn clear_all_sixel_images(&mut self) {
         self.sixel_images.clear();
     }
+}
+
+#[inline]
+fn is_horizontal_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\u{00A0}' | '\u{2000}'..='\u{200B}' | '\u{202F}' | '\u{205F}' | '\u{3000}')
 }

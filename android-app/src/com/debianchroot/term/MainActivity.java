@@ -5579,7 +5579,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         TerminalSearch.Match m = mSearchMatches.get(mSearchMatchIndex);
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("DebianTerm Search", m.lineText.trim()));
+            String cleanLine = com.termux.view.textselection.TextSelectionCursorController.cleanSelectedText(
+                m.lineText, m.lineText, 0, 0, 0);
+            cm.setPrimaryClip(ClipData.newPlainText("DebianTerm Search", cleanLine));
             Toast.makeText(this, "Línea copiada al portapapeles.", Toast.LENGTH_SHORT).show();
         }
     }

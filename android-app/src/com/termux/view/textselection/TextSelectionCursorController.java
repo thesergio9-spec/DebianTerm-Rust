@@ -368,9 +368,124 @@ public class TextSelectionCursorController implements CursorController {
         sel[3] = mSelX2;
     }
 
-    /** Get the currently selected text. */
+    /** Get the currently selected text, cleaned for clipboard copy without trailing padding or common TUI margins. */
     public String getSelectedText() {
-        return terminalView.mEmulator.getSelectedText(mSelX1, mSelY1, mSelX2, mSelY2);
+        int topY = Math.min(mSelY1, mSelY2);
+        int botY = Math.max(mSelY1, mSelY2);
+        int topX = (mSelY1 <= mSelY2) ? mSelX1 : mSelX2;
+        int botX = (mSelY1 <= mSelY2) ? mSelX2 : mSelX1;
+        String raw = terminalView.mEmulator.getSelectedText(topX, topY, botX, botY);
+        String firstFullRow = terminalView.mEmulator.getSelectedText(
+            0, topY, terminalView.mEmulator.mColumns - 1, topY, false, false);
+        return cleanSelectedText(raw, firstFullRow, topX, topY, botY);
+    }
+
+    private static boolean isHorizontalSpace(char c) {
+        return c == ' ' || c == '\t' || c == '\u00A0'
+            || (c >= '\u2000' && c <= '\u200B')
+            || c == '\u202F' || c == '\u205F' || c == '\u3000';
+    }
+
+    private static String normalizeHorizontalSpaces(String s) {
+        if (s == null || s.isEmpty()) return "";
+        StringBuilder sb = null;
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            boolean replace = (c == '\u00A0' || c == '\u2007' || c == '\u202F' || c == '\u205F');
+            if (replace || sb != null) {
+                if (sb == null) {
+                    sb = new StringBuilder(len);
+                    sb.append(s, 0, i);
+                }
+                sb.append(replace ? ' ' : c);
+            }
+        }
+        return sb != null ? sb.toString() : s;
+    }
+
+    private static String rtrimHorizontal(String s) {
+        int end = s.length();
+        while (end > 0 && isHorizontalSpace(s.charAt(end - 1))) {
+            end--;
+        }
+        return end == s.length() ? s : s.substring(0, end);
+    }
+
+    private static int countLeadingHorizontalSpaces(String s) {
+        if (s == null) return 0;
+        int i = 0;
+        int len = s.length();
+        while (i < len && isHorizontalSpace(s.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    /**
+     * Cleans terminal selection text for clipboard copy:
+     * 1. Normalizes NBSP/narrow spaces to ASCII space and removes trailing spaces on every line.
+     * 2. Strips accidental leading/trailing blank lines while preserving internal blank lines.
+     * 3. For single logical lines, trims accidental outer spaces.
+     * 4. For multi-line selections, strips the common left margin (dedent) across lines while
+     *    preserving relative indentation (e.g., Python/YAML/code blocks).
+     */
+    public static String cleanSelectedText(String rawText, String firstFullRow, int selX1, int selY1, int selY2) {
+        if (rawText == null || rawText.isEmpty()) return "";
+        String norm = normalizeHorizontalSpaces(rawText).replace("\r\n", "\n").replace('\r', '\n');
+        String[] lines = norm.split("\n", -1);
+
+        for (int i = 0; i < lines.length; i++) {
+            lines[i] = rtrimHorizontal(lines[i]);
+        }
+
+        int firstNonEmpty = -1;
+        int lastNonEmpty = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].isEmpty()) {
+                if (firstNonEmpty == -1) firstNonEmpty = i;
+                lastNonEmpty = i;
+            }
+        }
+        if (firstNonEmpty == -1) return "";
+
+        if (firstNonEmpty == lastNonEmpty) {
+            String single = lines[firstNonEmpty];
+            int lead = countLeadingHorizontalSpaces(single);
+            return lead > 0 ? single.substring(lead) : single;
+        }
+
+        int safeSelX1 = Math.max(0, selX1);
+        int commonMargin = Integer.MAX_VALUE;
+        for (int i = firstNonEmpty; i <= lastNonEmpty; i++) {
+            if (lines[i].isEmpty()) continue;
+            int lead;
+            if (i == 0 && firstFullRow != null && !firstFullRow.isEmpty()) {
+                String normFirst = rtrimHorizontal(normalizeHorizontalSpaces(firstFullRow));
+                lead = normFirst.isEmpty()
+                    ? countLeadingHorizontalSpaces(lines[0])
+                    : countLeadingHorizontalSpaces(normFirst);
+            } else {
+                lead = countLeadingHorizontalSpaces(lines[i]);
+            }
+            if (lead < commonMargin) {
+                commonMargin = lead;
+                if (commonMargin == 0) break;
+            }
+        }
+        if (commonMargin == Integer.MAX_VALUE) commonMargin = 0;
+
+        StringBuilder out = new StringBuilder(norm.length());
+        for (int i = firstNonEmpty; i <= lastNonEmpty; i++) {
+            if (i > firstNonEmpty) out.append('\n');
+            String line = lines[i];
+            if (line.isEmpty()) continue;
+            int strip = (i == 0) ? Math.max(0, commonMargin - safeSelX1) : commonMargin;
+            int avail = countLeadingHorizontalSpaces(line);
+            int actualStrip = Math.min(strip, avail);
+            out.append(actualStrip > 0 ? line.substring(actualStrip) : line);
+        }
+        return out.toString();
     }
 
     /** Get the selected text stored before "MORE" button was pressed on the context menu. */

@@ -917,6 +917,7 @@ public final class TerminalEmulator {
             case 10: // Line feed (LF, \n).
             case 11: // Vertical tab (VT, \v).
             case 12: // Form feed (FF, \f).
+                mScreen.clearLineWrap(mCursorRow);
                 doLinefeed();
                 break;
             case 13: // Carriage return (CR, \r).

@@ -168,7 +168,11 @@ impl<O: TerminalOutputSink> TerminalEmulator<O> {
                     .unwrap_or(self.columns - 1);
                 self.set_cursor_col(next_tab);
             }
-            0x0A..=0x0C => self.do_linefeed(),
+            0x0A..=0x0C => {
+                let r = self.cursor_row as i32;
+                self.active_screen_mut().clear_line_wrap(r);
+                self.do_linefeed();
+            }
             0x0D => {
                 self.set_cursor_col(self.left_margin);
                 self.about_to_auto_wrap = false;
