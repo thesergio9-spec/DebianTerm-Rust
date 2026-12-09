@@ -2992,13 +2992,21 @@ public final class VerifyAll {
     }
 
     private static void testRustHybridNativeCoreContract() throws Exception {
-        Path soPath = Paths.get("jniLibs/arm64-v8a/libdebianterm_core.so");
-        check(Files.isRegularFile(soPath), "Missing Android arm64-v8a libdebianterm_core.so at " + soPath);
-        byte[] elf = Files.readAllBytes(soPath);
-        check(elf.length > 100_000, "libdebianterm_core.so unexpectedly small: " + elf.length);
-        check(elf[0] == 0x7f && elf[1] == 'E' && elf[2] == 'L' && elf[3] == 'F'
-            && elf[4] == 2 && (elf[18] & 0xff) == 0xb7 && elf[19] == 0,
-            "libdebianterm_core.so must be valid ELF64 AArch64 shared library");
+        Path so64 = Paths.get("jniLibs/arm64-v8a/libdebianterm_core.so");
+        check(Files.isRegularFile(so64), "Missing Android arm64-v8a libdebianterm_core.so at " + so64);
+        byte[] elf64 = Files.readAllBytes(so64);
+        check(elf64.length > 100_000, "arm64-v8a libdebianterm_core.so unexpectedly small: " + elf64.length);
+        check(elf64[0] == 0x7f && elf64[1] == 'E' && elf64[2] == 'L' && elf64[3] == 'F'
+            && elf64[4] == 2 && (elf64[18] & 0xff) == 0xb7 && elf64[19] == 0,
+            "arm64-v8a libdebianterm_core.so must be valid ELF64 AArch64 shared library");
+
+        Path so32 = Paths.get("jniLibs/armeabi-v7a/libdebianterm_core.so");
+        check(Files.isRegularFile(so32), "Missing Android armeabi-v7a libdebianterm_core.so at " + so32);
+        byte[] elf32 = Files.readAllBytes(so32);
+        check(elf32.length > 100_000, "armeabi-v7a libdebianterm_core.so unexpectedly small: " + elf32.length);
+        check(elf32[0] == 0x7f && elf32[1] == 'E' && elf32[2] == 'L' && elf32[3] == 'F'
+            && elf32[4] == 1 && (elf32[18] & 0xff) == 0x28 && elf32[19] == 0,
+            "armeabi-v7a libdebianterm_core.so must be valid ELF32 ARM shared library");
 
         Class<?> bridgeCls = Class.forName("com.debianchroot.term.RustBridge");
         check(Modifier.isPublic(bridgeCls.getMethod("ensureLoaded").getModifiers()),
@@ -3011,8 +3019,9 @@ public final class VerifyAll {
             int.class, int.class, int.class, int.class, boolean.class, boolean.class).getModifiers()),
             "RustTerminalEmulator.getSelectedText must be public");
 
-        System.out.println("[PASS] Test 37: Rust Hybrid native core contract (ELF64 AArch64 libdebianterm_core.so="
-            + (elf.length / 1024) + "KB, RustBridge & RustTerminalEmulator JNI API)");
+        System.out.println("[PASS] Test 37: Rust Hybrid multi-ABI native core (arm64-v8a="
+            + (elf64.length / 1024) + "KB ELF64, armeabi-v7a=" + (elf32.length / 1024)
+            + "KB ELF32, RustBridge & RustTerminalEmulator JNI API)");
     }
 
     private static String fetchText(String urlStr) throws Exception {

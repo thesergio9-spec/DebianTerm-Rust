@@ -24,11 +24,17 @@ for f in "$ANDROID_JAR" "$D8_JAR" "$ANNOTATION_JAR" "$XZ_JAR" \
   fi
 done
 
-if [ ! -f "$ROOT_DIR/jniLibs/arm64-v8a/libdebianterm_core.so" ]; then
-  echo "[!] Notice: jniLibs/arm64-v8a/libdebianterm_core.so not present (NDK not installed locally)."
+FOUND_ABIS=""
+for abi in arm64-v8a armeabi-v7a; do
+  if [ -f "$ROOT_DIR/jniLibs/$abi/libdebianterm_core.so" ]; then
+    FOUND_ABIS="${FOUND_ABIS:+$FOUND_ABIS, }$abi"
+  fi
+done
+if [ -z "$FOUND_ABIS" ]; then
+  echo "[!] Notice: No native libdebianterm_core.so present under jniLibs/."
   echo "[!] Building hybrid APK with automatic Java-fallback mode; populate jniLibs/<abi>/libdebianterm_core.so via CI for full Rust runtime."
 else
-  echo "[+] Bundling Android native libdebianterm_core.so from jniLibs/"
+  echo "[+] Bundling Android native libdebianterm_core.so for: $FOUND_ABIS"
 fi
 
 echo "[1/7] Cleaning build directory..."
