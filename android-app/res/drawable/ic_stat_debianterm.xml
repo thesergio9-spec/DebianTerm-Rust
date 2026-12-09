@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Hollow rounded terminal frame (monochrome alpha mask for Android status bar) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.9"
+        android:pathData="M5.5,4 L18.5,4 A3,3 0 0,1 21.5,7 L21.5,17 A3,3 0 0,1 18.5,20 L5.5,20 A3,3 0 0,1 2.5,17 L2.5,7 A3,3 0 0,1 5.5,4 Z" />
+
+    <!-- Prompt ">" symbol -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.0"
+        android:pathData="M6.6,9.0 L10.4,12.0 L6.6,15.0" />
+
+    <!-- Cursor "_" symbol -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0"
+        android:pathData="M12.8,15.0 L17.4,15.0" />
+</vector>

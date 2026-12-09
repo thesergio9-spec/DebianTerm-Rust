@@ -1048,7 +1048,8 @@ public final class DebianTermService extends Service {
             : new Notification.Builder(this).setPriority(Notification.PRIORITY_LOW);
 
         builder
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_debianterm)
+            .setColor(0xFFD70A53)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(text)
             .setContentIntent(contentPi)
