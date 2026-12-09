@@ -28,6 +28,7 @@ public final class DebianUpgradeManager {
 
     public static final long MIN_FREE_BYTES_PACKAGES = 512L * 1024L * 1024L;
     public static final long MIN_FREE_BYTES_RELEASE = 2048L * 1024L * 1024L;
+    public static final long LARGE_ROOT_HOME_BYTES = 2048L * 1024L * 1024L;
 
     public static final String DISABLED_REPOS_SUBDIR = "disabled-by-debianterm-upgrade";
 
@@ -38,6 +39,8 @@ public final class DebianUpgradeManager {
         public String targetCodename = "";
         public boolean hasPolicyRcD;
         public long freeStorageBytes;
+        public long rootHomeBytes = -1L;
+        public boolean rootHomeTooLarge;
         public final List<String> thirdPartyRepoFiles = new ArrayList<>();
 
         public boolean canUpgradeRelease() {
@@ -50,6 +53,10 @@ public final class DebianUpgradeManager {
 
         public boolean hasEnoughSpaceForPackages() {
             return freeStorageBytes <= 0L || freeStorageBytes >= MIN_FREE_BYTES_PACKAGES;
+        }
+
+        public boolean isRootHomeLarge() {
+            return rootHomeTooLarge || rootHomeBytes >= LARGE_ROOT_HOME_BYTES;
         }
     }
 
@@ -217,9 +224,18 @@ public final class DebianUpgradeManager {
             "      [ -f \"$f\" ] && printf 'REPO=%s\\n' \"$(basename \"$f\")\"; " +
             "    done; " +
             "  fi; " +
+            "  if [ -d \"$C/root\" ] && command -v timeout >/dev/null 2>&1; then " +
+            "    DU_OUT=\"$(timeout 2 du -sk \"$C/root\" 2>/dev/null)\"; DU_RC=$?; " +
+            "    if [ \"$DU_RC\" -eq 0 ]; then " +
+            "      set -- $DU_OUT; " +
+            "      [ -n \"$1\" ] && printf 'ROOTKB=%s\\n' \"$1\"; " +
+            "    elif [ \"$DU_RC\" -eq 124 ] || [ \"$DU_RC\" -eq 137 ] || [ \"$DU_RC\" -eq 143 ]; then " +
+            "      echo 'ROOTLARGE=1'; " +
+            "    fi; " +
+            "  fi; " +
             "fi";
 
-        ChrootManager.ExecResult res = ChrootManager.execSu(probe, 5, false);
+        ChrootManager.ExecResult res = ChrootManager.execSu(probe, 7, false);
         StringBuilder osRel = new StringBuilder();
         String debVer = "";
         for (String raw : res.stdout.split("\\r?\\n")) {
@@ -228,6 +244,16 @@ public final class DebianUpgradeManager {
                 st.rootfsExists = true;
             } else if ("POLICY=1".equals(line)) {
                 st.hasPolicyRcD = true;
+            } else if ("ROOTLARGE=1".equals(line)) {
+                st.rootHomeTooLarge = true;
+            } else if (line.startsWith("ROOTKB=")) {
+                try {
+                    long kb = Long.parseLong(line.substring("ROOTKB=".length()).trim());
+                    if (kb >= 0L) {
+                        st.rootHomeBytes = kb * 1024L;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
             } else if (line.startsWith("OSREL=")) {
                 osRel.append(line.substring("OSREL=".length())).append('\n');
             } else if (line.startsWith("DEBVER=")) {
@@ -255,7 +281,9 @@ public final class DebianUpgradeManager {
     public static String generatePackageUpgradeCommand() {
         return "set -e\n" +
             "CREATED_POLICY_RC=0\n" +
+            "PRE_RC_FILE=\"/tmp/debianterm-pre-rc-$$\"\n" +
             "cleanup() {\n" +
+            "    rm -f \"$PRE_RC_FILE\" 2>/dev/null || true\n" +
             "    if [ \"$CREATED_POLICY_RC\" = \"1\" ]; then\n" +
             "        rm -f /usr/sbin/policy-rc.d 2>/dev/null || true\n" +
             "    fi\n" +
@@ -300,17 +328,40 @@ public final class DebianUpgradeManager {
             "    rm -f /var/lib/dpkg/status-old /var/lib/dpkg/available-old 2>/dev/null || true\n" +
             "fi\n" +
             "dpkg --configure -a || true\n" +
+            "(dpkg-query -W -f='${Status}|${binary:Package}\\n' 2>/dev/null | while IFS='|' read -r st pkg; do\n" +
+            "    if [ \"$st\" = \"deinstall ok config-files\" ] && [ -n \"$pkg\" ]; then\n" +
+            "        printf '%s\\n' \"$pkg\"\n" +
+            "    fi\n" +
+            "done | sort -u > \"$PRE_RC_FILE\") || true\n" +
             "echo '[2/3] Actualizando índices APT...'\n" +
             "apt-get update\n" +
             "echo '[3/3] Aplicando actualizaciones de paquetes (conservando tus configuraciones)...'\n" +
             "run_apt_safe apt-get full-upgrade -y"
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n" +
-            "apt-get autoremove -y || true\n" +
+            "apt-get autoremove --purge -y || true\n" +
+            "NEW_RC_PKGS=\"$(dpkg-query -W -f='${Status}|${binary:Package}\\n' 2>/dev/null | while IFS='|' read -r st pkg; do\n" +
+            "    if [ \"$st\" = \"deinstall ok config-files\" ] && [ -n \"$pkg\" ]; then\n" +
+            "        if ! grep -Fxq \"$pkg\" \"$PRE_RC_FILE\" 2>/dev/null; then\n" +
+            "            printf '%s ' \"$pkg\"\n" +
+            "        fi\n" +
+            "    fi\n" +
+            "done || true)\"\n" +
+            "if [ -n \"$NEW_RC_PKGS\" ]; then\n" +
+            "    echo 'Limpiando configuraciones residuales (rc) de paquetes reemplazados...'\n" +
+            "    dpkg --purge $NEW_RC_PKGS || true\n" +
+            "fi\n" +
             "apt-get clean || true\n" +
+            "POST_AUDIT=\"$(dpkg --audit 2>/dev/null || true)\"\n" +
             "echo ''\n" +
             "echo '=== ✓ Paquetes actualizados correctamente ==='\n" +
             "grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null || true\n" +
+            "if [ -z \"$POST_AUDIT\" ]; then\n" +
+            "    echo '✓ Verificación final dpkg --audit: limpio.'\n" +
+            "else\n" +
+            "    echo '⚠ dpkg --audit reportó elementos pendientes:'\n" +
+            "    printf '%s\\n' \"$POST_AUDIT\"\n" +
+            "fi\n" +
             "echo 'Ya puedes seguir trabajando o volver al Panel de Inicio (⌂ Inicio).'\n";
     }
 
@@ -342,6 +393,9 @@ public final class DebianUpgradeManager {
         sb.append("SOURCES_SWITCHED=0\n");
         sb.append("APT_UPDATE_OK=0\n");
         sb.append("ROLLBACK_DIR=\"/tmp/debianterm-apt-rollback-$$\"\n");
+        sb.append("PROBE_DIR=\"/tmp/debianterm-repo-probe-$$\"\n");
+        sb.append("PRE_RC_FILE=\"$ROLLBACK_DIR/pre-rc-pkgs.txt\"\n");
+        sb.append("MOVED_REPOS_FILE=\"$ROLLBACK_DIR/moved-repos.txt\"\n");
         sb.append("cleanup() {\n");
         sb.append("    RC=$?\n");
         sb.append("    if [ \"$SOURCES_SWITCHED\" = \"1\" ] && [ \"$APT_UPDATE_OK\" = \"0\" ] && [ -d \"$ROLLBACK_DIR\" ]; then\n");
@@ -356,7 +410,7 @@ public final class DebianUpgradeManager {
         sb.append("        fi\n");
         sb.append("        echo '✓ /etc/apt restaurado al estado previo sin cambios en los paquetes.'\n");
         sb.append("    fi\n");
-        sb.append("    rm -rf \"$ROLLBACK_DIR\" 2>/dev/null || true\n");
+        sb.append("    rm -rf \"$ROLLBACK_DIR\" \"$PROBE_DIR\" 2>/dev/null || true\n");
         sb.append("    if [ \"$CREATED_POLICY_RC\" = \"1\" ]; then\n");
         sb.append("        rm -f /usr/sbin/policy-rc.d 2>/dev/null || true\n");
         sb.append("    fi\n");
@@ -421,20 +475,27 @@ public final class DebianUpgradeManager {
         sb.append("fi\n");
         sb.append("echo '[3/6] Guardando respaldo de /etc/apt y cambiando fuentes a ").append(to).append("...'\n");
         sb.append("mkdir -p /var/backups \"$ROLLBACK_DIR\"\n");
+        sb.append("(dpkg-query -W -f='${Status}|${binary:Package}\\n' 2>/dev/null | while IFS='|' read -r st pkg; do\n");
+        sb.append("    if [ \"$st\" = \"deinstall ok config-files\" ] && [ -n \"$pkg\" ]; then\n");
+        sb.append("        printf '%s\\n' \"$pkg\"\n");
+        sb.append("    fi\n");
+        sb.append("done | sort -u > \"$PRE_RC_FILE\") || true\n");
         sb.append("APT_BAK=\"/var/backups/debianterm-apt-pre-${FROM_SUITE}-$(date +%Y%m%d-%H%M%S).tar.gz\"\n");
         sb.append("tar -czf \"$APT_BAK\" -C /etc apt 2>/dev/null || true\n");
         sb.append("[ -f /etc/apt/sources.list ] && cp -a /etc/apt/sources.list \"$ROLLBACK_DIR/sources.list\"\n");
         sb.append("[ -d /etc/apt/sources.list.d ] && cp -a /etc/apt/sources.list.d \"$ROLLBACK_DIR/sources.list.d\"\n");
         sb.append("MOVED_REPOS=0\n");
+        sb.append("DIS_DIR=\"/etc/apt/sources.list.d/").append(DISABLED_REPOS_SUBDIR).append("\"\n");
+        sb.append(": > \"$MOVED_REPOS_FILE\"\n");
         if (disableThirdPartyRepos) {
             sb.append("if [ -d /etc/apt/sources.list.d ]; then\n");
-            sb.append("    DIS_DIR=\"/etc/apt/sources.list.d/").append(DISABLED_REPOS_SUBDIR).append("\"\n");
             sb.append("    for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do\n");
             sb.append("        [ -f \"$f\" ] || continue\n");
             sb.append("        BASE=\"$(basename \"$f\")\"\n");
             sb.append("        [ \"$BASE\" = \"debian.sources\" ] && continue\n");
             sb.append("        mkdir -p \"$DIS_DIR\"\n");
             sb.append("        mv \"$f\" \"$DIS_DIR/$BASE\"\n");
+            sb.append("        printf '%s\\n' \"$BASE\" >> \"$MOVED_REPOS_FILE\"\n");
             sb.append("        MOVED_REPOS=$((MOVED_REPOS + 1))\n");
             sb.append("        echo \"  -> Repo de terceros pausado: $BASE\"\n");
             sb.append("    done\n");
@@ -459,18 +520,82 @@ public final class DebianUpgradeManager {
             + " -o Dpkg::Options::=\"--force-confdef\""
             + " -o Dpkg::Options::=\"--force-confold\"\n");
         sb.append("dpkg --configure -a\n");
-        sb.append("apt-get autoremove -y || true\n");
+        sb.append("apt-get autoremove --purge -y || true\n");
+        sb.append("NEW_RC_PKGS=\"$(dpkg-query -W -f='${Status}|${binary:Package}\\n' 2>/dev/null | while IFS='|' read -r st pkg; do\n");
+        sb.append("    if [ \"$st\" = \"deinstall ok config-files\" ] && [ -n \"$pkg\" ]; then\n");
+        sb.append("        if ! grep -Fxq \"$pkg\" \"$PRE_RC_FILE\" 2>/dev/null; then\n");
+        sb.append("            printf '%s ' \"$pkg\"\n");
+        sb.append("        fi\n");
+        sb.append("    fi\n");
+        sb.append("done || true)\"\n");
+        sb.append("if [ -n \"$NEW_RC_PKGS\" ]; then\n");
+        sb.append("    echo 'Limpiando configuraciones residuales (rc) de paquetes reemplazados...'\n");
+        sb.append("    dpkg --purge $NEW_RC_PKGS || true\n");
+        sb.append("fi\n");
         sb.append("apt-get clean || true\n");
+        sb.append("REENABLED_REPOS=0\n");
+        sb.append("STILL_PAUSED_REPOS=0\n");
+        sb.append("if [ \"$MOVED_REPOS\" -gt 0 ] && [ -s \"$MOVED_REPOS_FILE\" ] && [ -d \"$DIS_DIR\" ]; then\n");
+        sb.append("    echo \"Validando y reactivando repos de terceros compatibles con $TO_SUITE...\"\n");
+        sb.append("    while IFS= read -r BASE; do\n");
+        sb.append("        [ -n \"$BASE\" ] || continue\n");
+        sb.append("        SRC_FILE=\"$DIS_DIR/$BASE\"\n");
+        sb.append("        [ -f \"$SRC_FILE\" ] || continue\n");
+        sb.append("        rm -rf \"$PROBE_DIR\"\n");
+        sb.append("        mkdir -p \"$PROBE_DIR\"\n");
+        sb.append("        sed \"s/${FROM_SUITE}/${TO_SUITE}/g\" \"$SRC_FILE\" > \"$PROBE_DIR/$BASE\"\n");
+        sb.append("        if apt-get update -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=\"$PROBE_DIR\" -o APT::Get::List-Cleanup=0 -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 >/dev/null 2>&1; then\n");
+        sb.append("            mv \"$PROBE_DIR/$BASE\" \"/etc/apt/sources.list.d/$BASE\"\n");
+        sb.append("            rm -f \"$SRC_FILE\"\n");
+        sb.append("            REENABLED_REPOS=$((REENABLED_REPOS + 1))\n");
+        sb.append("            echo \"  ✓ Repo externo actualizado y reactivado ($TO_SUITE): $BASE\"\n");
+        sb.append("        else\n");
+        sb.append("            STILL_PAUSED_REPOS=$((STILL_PAUSED_REPOS + 1))\n");
+        sb.append("            echo \"  ⚠ Repo externo sin soporte aún para $TO_SUITE (sigue pausado): $BASE\"\n");
+        sb.append("        fi\n");
+        sb.append("    done < \"$MOVED_REPOS_FILE\"\n");
+        sb.append("    rm -rf \"$PROBE_DIR\" 2>/dev/null || true\n");
+        sb.append("    rmdir \"$DIS_DIR\" 2>/dev/null || true\n");
+        sb.append("    if [ \"$REENABLED_REPOS\" -gt 0 ]; then\n");
+        sb.append("        apt-get update >/dev/null 2>&1 || true\n");
+        sb.append("    fi\n");
+        sb.append("fi\n");
+        sb.append("POST_AUDIT=\"$(dpkg --audit 2>/dev/null || true)\"\n");
+        sb.append("RUNNING_DAEMONS=\"\"\n");
+        sb.append("for pcomm in /proc/[0-9]*/comm; do\n");
+        sb.append("    [ -r \"$pcomm\" ] || continue\n");
+        sb.append("    CNAME=\"$(cat \"$pcomm\" 2>/dev/null || true)\"\n");
+        sb.append("    case \"$CNAME\" in\n");
+        sb.append("        tailscaled|sshd|nginx|mariadbd|mysqld|redis-server|postgres|cron)\n");
+        sb.append("            case \" $RUNNING_DAEMONS \" in\n");
+        sb.append("                *\" $CNAME \"*) ;;\n");
+        sb.append("                *) RUNNING_DAEMONS=\"${RUNNING_DAEMONS:+$RUNNING_DAEMONS }$CNAME\" ;;\n");
+        sb.append("            esac\n");
+        sb.append("            ;;\n");
+        sb.append("    esac\n");
+        sb.append("done\n");
         sb.append("echo ''\n");
         sb.append("echo '======================================================='\n");
         sb.append("echo '  ✓ ¡Actualización a ").append(toLabel).append(" completada!'\n");
         sb.append("echo '======================================================='\n");
         sb.append("grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null || true\n");
+        sb.append("if [ -z \"$POST_AUDIT\" ]; then\n");
+        sb.append("    echo '✓ Verificación final dpkg --audit: limpio.'\n");
+        sb.append("else\n");
+        sb.append("    echo '⚠ dpkg --audit reportó elementos pendientes:'\n");
+        sb.append("    printf '%s\\n' \"$POST_AUDIT\"\n");
+        sb.append("fi\n");
         sb.append("echo \"Respaldo /etc/apt guardado en: $APT_BAK\"\n");
-        sb.append("if [ \"$MOVED_REPOS\" -gt 0 ]; then\n");
-        sb.append("    echo \"Repos de terceros movidos a: /etc/apt/sources.list.d/")
+        sb.append("if [ \"$REENABLED_REPOS\" -gt 0 ]; then\n");
+        sb.append("    echo \"✓ Repos de terceros migrados a $TO_SUITE y reactivados automáticamente: $REENABLED_REPOS\"\n");
+        sb.append("fi\n");
+        sb.append("if [ \"$STILL_PAUSED_REPOS\" -gt 0 ]; then\n");
+        sb.append("    echo \"⚠ Repos de terceros que siguen pausados en: /etc/apt/sources.list.d/")
             .append(DISABLED_REPOS_SUBDIR).append("\"\n");
-        sb.append("    echo 'Revisa su codename antes de volver a activarlos.'\n");
+        sb.append("    echo 'Revisa su codename cuando el proveedor publique soporte para ").append(to).append(".'\n");
+        sb.append("fi\n");
+        sb.append("if [ -n \"$RUNNING_DAEMONS\" ]; then\n");
+        sb.append("    echo \"ℹ Servicios activos en memoria (reinícialos cuando convenga para usar los binarios nuevos): $RUNNING_DAEMONS\"\n");
         sb.append("fi\n");
         sb.append("echo 'Nota: si tenías entornos Python venv del sistema, recréalos para la nueva versión de Python.'\n");
         sb.append("echo 'Vuelve al Panel de Inicio (⌂ Inicio) para actualizar el estado en la tarjeta.'\n");

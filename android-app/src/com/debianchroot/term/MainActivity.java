@@ -4617,6 +4617,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         sb.append("Espacio:   ").append(state.freeStorageBytes > 0L
             ? BackupManager.formatByteSize(state.freeStorageBytes) + " libres"
             : "Desconocido").append('\n');
+        if (isRootMode && (state.rootHomeTooLarge || state.rootHomeBytes >= 0L)) {
+            sb.append("/root:     ").append(state.rootHomeTooLarge
+                ? "Grande (> 2 GB)"
+                : BackupManager.formatByteSize(state.rootHomeBytes)).append('\n');
+        }
         sb.append("policy-rc: ").append(state.hasPolicyRcD
             ? "Ya existe"
             : "Temporal automático (bloquea daemons)").append('\n');
@@ -4672,10 +4677,21 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         safetyBox.setPadding(0, dp(6), 0, 0);
 
         final CheckBox cbBackup = new CheckBox(this);
-        cbBackup.setText(isRootMode
-            ? "Respaldar /root (.tar.gz) antes de actualizar"
-            : "Crear respaldo temporal PRoot (.tar.gz) antes de actualizar");
-        cbBackup.setChecked(true);
+        final boolean largeRootHome = isRootMode && state.isRootHomeLarge();
+        if (!isRootMode) {
+            cbBackup.setText("Crear respaldo temporal PRoot (.tar.gz) antes de actualizar");
+            cbBackup.setChecked(true);
+        } else if (largeRootHome) {
+            String sizeNote = state.rootHomeTooLarge
+                ? "> 2 GB"
+                : BackupManager.formatByteSize(state.rootHomeBytes);
+            cbBackup.setText("Respaldar /root (.tar.gz) antes de actualizar (opcional: "
+                + sizeNote + "; apt no modifica /root)");
+            cbBackup.setChecked(false);
+        } else {
+            cbBackup.setText("Respaldar /root (.tar.gz) antes de actualizar");
+            cbBackup.setChecked(true);
+        }
         safetyBox.addView(cbBackup);
 
         final CheckBox cbAutoCleanBackup = new CheckBox(this);
@@ -4684,7 +4700,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         safetyBox.addView(cbAutoCleanBackup);
 
         final CheckBox cbDisableRepos = new CheckBox(this);
-        cbDisableRepos.setText("Pausar repos de terceros (sources.list.d) durante el salto");
+        cbDisableRepos.setText("Pausar repos de terceros durante el salto (y reactivar los compatibles al terminar)");
         cbDisableRepos.setChecked(!state.thirdPartyRepoFiles.isEmpty());
         cbDisableRepos.setVisibility(state.thirdPartyRepoFiles.isEmpty() ? View.GONE : View.VISIBLE);
         safetyBox.addView(cbDisableRepos);
