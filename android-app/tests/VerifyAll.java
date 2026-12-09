@@ -1481,8 +1481,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"17\"") && manifest.contains("android:versionName=\"2.5.4\""),
-            "AndroidManifest must bump versionCode=17 / versionName=2.5.4");
+        check(manifest.contains("android:versionCode=\"18\"") && manifest.contains("android:versionName=\"2.5.5\""),
+            "AndroidManifest must bump versionCode=18 / versionName=2.5.5");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
