@@ -370,19 +370,35 @@ public final class DebianTermService extends Service {
     }
 
     public TerminalSession createProotDebianSession(TerminalSessionClient client) {
-        java.io.File script = ProotManager.getLauncherScript(this);
-        java.io.File rootfs = ProotManager.getRootfsDir(this);
+        return createProotSpaceSession(ProotSpaceManager.ProotSpaceSpec.createDefaultLegacy(), client);
+    }
+
+    public TerminalSession createProotSpaceSession(
+        ProotSpaceManager.ProotSpaceSpec spec,
+        TerminalSessionClient client
+    ) {
+        ProotSpaceManager.ProotSpaceSpec eff = (spec != null)
+            ? spec
+            : ProotSpaceManager.ProotSpaceSpec.createDefaultLegacy();
+        java.io.File rootfs = eff.getRootfsDir(this);
+        java.io.File script = eff.getLauncherScript(this);
         if (!rootfs.isDirectory() || !new java.io.File(rootfs, "bin/bash").exists()) {
-            String msgCmd = "echo 'Debian (Sin Root) no está instalado en " + rootfs.getAbsolutePath()
+            String msgCmd = "echo 'Espacio PRoot no encontrado en " + rootfs.getAbsolutePath()
                 + ". Vuelve al panel de inicio para instalarlo.'; exec /system/bin/sh";
-            return createRawSession("/system/bin/sh", msgCmd, allocateSessionName("Debian 12 (Sin Root) #"), SessionKind.DEBIAN_PROOT, client);
+            return createRawSession("/system/bin/sh", msgCmd,
+                allocateSessionName(eff.name + " (PRoot) #"), SessionKind.DEBIAN_PROOT, client);
         }
-        String prootShort = DebianUpgradeManager.shortDisplayName(
-            DebianUpgradeManager.inspectProotState(rootfs, 0L).prettyName);
-        String prootLabel = prootShort + " (Sin Root) #";
+        String prootLabel;
+        if (eff.isDefaultLegacy) {
+            String prootShort = DebianUpgradeManager.shortDisplayName(
+                DebianUpgradeManager.inspectProotState(rootfs, 0L).prettyName);
+            prootLabel = prootShort + " (PRoot) #";
+        } else {
+            prootLabel = eff.name + " (PRoot) #";
+        }
         try {
             boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
-            script = ProotManager.installLauncherScript(this, noSeccomp);
+            script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
             ProotManager.setupStorageLinks(rootfs);
         } catch (java.io.IOException e) {
             String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
@@ -421,11 +437,16 @@ public final class DebianTermService extends Service {
             String shCmd = "exec " + ChrootManager.shellQuote(suBin) + " -c " + ChrootManager.shellQuote(rootCmd);
             return markRoot(createRawSession("/system/bin/sh", shCmd, name, kind, client), isRootMode);
         } else {
-            java.io.File script = ProotManager.getLauncherScript(this);
+            java.io.File rootfs = (chrootPath != null && !chrootPath.trim().isEmpty())
+                ? new java.io.File(chrootPath.trim())
+                : ProotManager.getRootfsDir(this);
+            java.io.File script = (scriptPath != null && !scriptPath.trim().isEmpty())
+                ? new java.io.File(scriptPath.trim())
+                : ProotManager.getLauncherScript(this);
             try {
                 boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
                 // Always refresh launcher so -c invocation is supported even for existing installs
-                script = ProotManager.installLauncherScript(this, noSeccomp);
+                script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
             } catch (java.io.IOException e) {
                 String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
                     + "; exec /system/bin/sh";
@@ -463,7 +484,9 @@ public final class DebianTermService extends Service {
     ) {
         String rootfsHost = isRootMode
             ? chrootPath
-            : ProotManager.getRootfsDir(this).getAbsolutePath();
+            : ((chrootPath != null && !chrootPath.trim().isEmpty())
+                ? chrootPath.trim()
+                : ProotManager.getRootfsDir(this).getAbsolutePath());
         String sharedTmp = rootfsHost + "/tmp";
         android.content.pm.ApplicationInfo appInfo = getApplicationInfo();
         String apkPath = (deskStatus != null && deskStatus.termuxX11ApkPath != null && !deskStatus.termuxX11ApkPath.isEmpty())
@@ -502,10 +525,15 @@ public final class DebianTermService extends Service {
             String shCmd = "exec " + ChrootManager.shellQuote(suBin) + " -c " + ChrootManager.shellQuote(rootCmd);
             return markRoot(createRawSession("/system/bin/sh", shCmd, label, SessionKind.DESKTOP_X11, client), isRootMode);
         } else {
-            java.io.File script = ProotManager.getLauncherScript(this);
+            java.io.File rootfs = (chrootPath != null && !chrootPath.trim().isEmpty())
+                ? new java.io.File(chrootPath.trim())
+                : ProotManager.getRootfsDir(this);
+            java.io.File script = (scriptPath != null && !scriptPath.trim().isEmpty())
+                ? new java.io.File(scriptPath.trim())
+                : ProotManager.getLauncherScript(this);
             try {
                 boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
-                script = ProotManager.installLauncherScript(this, noSeccomp);
+                script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
             } catch (java.io.IOException e) {
                 String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
                     + "; exec /system/bin/sh";
@@ -573,7 +601,12 @@ public final class DebianTermService extends Service {
                 runHostCmd, interactiveHostCmd, autoDeleteBackupPath, true, suBin);
             return markRoot(createRawSession("/system/bin/sh", wrapper, sessionLabel, SessionKind.COMMAND, client), true);
         } else {
-            java.io.File rootfs = ProotManager.getRootfsDir(this);
+            java.io.File rootfs = (chrootPath != null && !chrootPath.trim().isEmpty())
+                ? new java.io.File(chrootPath.trim())
+                : ProotManager.getRootfsDir(this);
+            java.io.File targetScript = (scriptPath != null && !scriptPath.trim().isEmpty())
+                ? new java.io.File(scriptPath.trim())
+                : ProotManager.getLauncherScript(this);
             java.io.File dpkgDir = new java.io.File(rootfs, "var/lib/dpkg");
             java.io.File statusFile = new java.io.File(dpkgDir, "status");
             if (statusFile.isFile() && statusFile.length() > 0L) {
@@ -586,7 +619,7 @@ public final class DebianTermService extends Service {
             java.io.File script;
             try {
                 boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
-                script = ProotManager.installLauncherScript(this, noSeccomp);
+                script = ProotManager.installLauncherScript(this, rootfs, targetScript, noSeccomp);
             } catch (java.io.IOException e) {
                 String errCmd = "echo " + ChrootManager.shellQuote("Error preparando script PRoot: " + e.getMessage())
                     + "; exec /system/bin/sh";

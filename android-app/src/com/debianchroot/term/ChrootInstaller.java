@@ -325,8 +325,24 @@ public final class ChrootInstaller {
         AtomicBoolean cancelled,
         ProgressListener listener
     ) {
-        File cacheTarXz = new File(context.getCacheDir(), "debian-proot-rootfs.tar.xz");
-        File rootfsDir = ProotManager.getRootfsDir(context);
+        ProotSpaceManager.ProotSpaceSpec legacy = ProotSpaceManager.ProotSpaceSpec.createDefaultLegacy()
+            .withRelease(release);
+        return installProotSpace(context, legacy, cancelled, listener);
+    }
+
+    public static InstallResult installProotSpace(
+        Context context,
+        ProotSpaceManager.ProotSpaceSpec spec,
+        AtomicBoolean cancelled,
+        ProgressListener listener
+    ) {
+        if (spec == null) {
+            return new InstallResult(false, "Especificación de espacio PRoot inválida.");
+        }
+        String release = spec.release;
+        File cacheTarXz = new File(context.getCacheDir(), "debian-proot-" + spec.id + "-rootfs.tar.xz");
+        File rootfsDir = spec.getRootfsDir(context);
+        File launcherScript = spec.getLauncherScript(context);
         try {
             if (cancelled.get()) return new InstallResult(false, "Instalación cancelada.");
 
@@ -344,14 +360,14 @@ public final class ChrootInstaller {
                 return dlRes;
             }
 
-            listener.onProgress(63, "Limpiando directorio destino PRoot...");
+            listener.onProgress(63, "Preparando directorio del espacio " + spec.name + "...");
             TarExtractor.deleteRecursivelyNoFollow(rootfsDir);
             if (!rootfsDir.mkdirs()) {
                 return new InstallResult(false, "No se pudo crear el directorio interno " + rootfsDir);
             }
             TarExtractor.setMode(rootfsDir, 0755);
 
-            listener.onProgress(65, "Descomprimiendo Debian " + release + " (sin root)...");
+            listener.onProgress(65, "Descomprimiendo Debian " + release + " en " + spec.name + "...");
             listener.onLog("Extrayendo rootfs en " + rootfsDir.getAbsolutePath() + " (puede tardar 1-2 min)...");
             final long totalBytes = Math.max(1L, cacheTarXz.length());
             TarExtractor.extractTarXz(cacheTarXz, rootfsDir, true, cancelled, (entries, bytesRead) -> {
@@ -363,14 +379,14 @@ public final class ChrootInstaller {
             listener.onLog("Extracción PRoot finalizada.");
 
             listener.onProgress(92, "Configurando DNS, APT y /proc virtual...");
-            ProotManager.configureRootfs(rootfsDir);
+            ProotManager.configureRootfs(rootfsDir, spec.getPromptHost());
             listener.onLog("Configuración post-instalación PRoot aplicada.");
 
             listener.onProgress(95, "Verificando compatibilidad seccomp de PRoot...");
             boolean disableSeccomp = false;
-            if (!ProotManager.testProotRuntime(context, false)) {
+            if (!ProotManager.testProotRuntime(context, rootfsDir, false)) {
                 listener.onLog("Aviso: probando PRoot con PROOT_NO_SECCOMP=1...");
-                if (ProotManager.testProotRuntime(context, true)) {
+                if (ProotManager.testProotRuntime(context, rootfsDir, true)) {
                     disableSeccomp = true;
                     listener.onLog("Compatibilidad PROOT_NO_SECCOMP=1 activada automáticamente.");
                 } else {
@@ -382,11 +398,11 @@ public final class ChrootInstaller {
             new TerminalSettings(context).setProotDisableSeccomp(disableSeccomp);
 
             listener.onProgress(97, "Generando script lanzador PRoot...");
-            File script = ProotManager.installLauncherScript(context, disableSeccomp);
+            File script = ProotManager.installLauncherScript(context, rootfsDir, launcherScript, disableSeccomp);
             listener.onLog("Lanzador generado: " + script.getAbsolutePath());
 
-            listener.onProgress(100, "Debian " + release + " listo en modo Sin Root (PRoot).");
-            return new InstallResult(true, "Debian " + release + " (PRoot) instalado en " + rootfsDir.getAbsolutePath());
+            listener.onProgress(100, "Espacio «" + spec.name + "» (Debian " + release + ") listo.");
+            return new InstallResult(true, "Espacio «" + spec.name + "» instalado en " + rootfsDir.getAbsolutePath());
         } catch (Exception e) {
             if (cancelled.get()) {
                 return new InstallResult(false, "Instalación cancelada por el usuario.");

@@ -45,6 +45,8 @@ public final class TerminalSettings {
     private static final String KEY_SIXEL_ENABLED = "sixel_enabled";
     private static final String KEY_ROOT_CONTAINERS_V1 = "root_containers_v1";
     private static final String KEY_ACTIVE_ROOT_CONTAINER_ID = "active_root_container_id";
+    private static final String KEY_PROOT_SPACES_V1 = "proot_spaces_v1";
+    private static final String KEY_ACTIVE_PROOT_SPACE_ID = "active_proot_space_id";
 
     public static final String MODE_ROOT = "root";
     public static final String MODE_PROOT = "proot";
@@ -418,6 +420,74 @@ public final class TerminalSettings {
         }
     }
 
+    public java.util.List<ProotSpaceManager.ProotSpaceSpec> getCustomProotSpaces() {
+        return ProotSpaceManager.parseList(mPrefs.getString(KEY_PROOT_SPACES_V1, ""));
+    }
+
+    public void saveCustomProotSpaces(java.util.List<ProotSpaceManager.ProotSpaceSpec> spaces) {
+        mPrefs.edit().putString(KEY_PROOT_SPACES_V1, ProotSpaceManager.serializeList(spaces)).apply();
+    }
+
+    public java.util.List<ProotSpaceManager.ProotSpaceSpec> getAllProotSpaces() {
+        java.util.List<ProotSpaceManager.ProotSpaceSpec> merged = new java.util.ArrayList<>();
+        merged.add(ProotSpaceManager.ProotSpaceSpec.createDefaultLegacy());
+        merged.addAll(getCustomProotSpaces());
+        return merged;
+    }
+
+    public String getActiveProotSpaceId() {
+        String id = mPrefs.getString(KEY_ACTIVE_PROOT_SPACE_ID, ProotSpaceManager.DEFAULT_LEGACY_ID);
+        return (id == null || id.trim().isEmpty()) ? ProotSpaceManager.DEFAULT_LEGACY_ID : id.trim();
+    }
+
+    public void setActiveProotSpaceId(String spaceId) {
+        String clean = (spaceId == null || spaceId.trim().isEmpty())
+            ? ProotSpaceManager.DEFAULT_LEGACY_ID
+            : spaceId.trim();
+        mPrefs.edit().putString(KEY_ACTIVE_PROOT_SPACE_ID, clean).apply();
+    }
+
+    public ProotSpaceManager.ProotSpaceSpec getActiveProotSpace() {
+        String activeId = getActiveProotSpaceId();
+        java.util.List<ProotSpaceManager.ProotSpaceSpec> all = getAllProotSpaces();
+        for (ProotSpaceManager.ProotSpaceSpec s : all) {
+            if (s.id.equals(activeId)) return s;
+        }
+        return all.get(0);
+    }
+
+    public void upsertCustomProotSpace(ProotSpaceManager.ProotSpaceSpec spec) {
+        if (spec == null || spec.isDefaultLegacy) return;
+        java.util.List<ProotSpaceManager.ProotSpaceSpec> list = new java.util.ArrayList<>(getCustomProotSpaces());
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (spec.id.equals(list.get(i).id)) {
+                list.set(i, spec);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            list.add(spec);
+        }
+        saveCustomProotSpaces(list);
+    }
+
+    public void removeCustomProotSpace(String spaceId) {
+        if (spaceId == null || ProotSpaceManager.DEFAULT_LEGACY_ID.equals(spaceId)) return;
+        java.util.List<ProotSpaceManager.ProotSpaceSpec> list = getCustomProotSpaces();
+        java.util.List<ProotSpaceManager.ProotSpaceSpec> kept = new java.util.ArrayList<>();
+        for (ProotSpaceManager.ProotSpaceSpec spec : list) {
+            if (spec != null && !spaceId.equals(spec.id)) {
+                kept.add(spec);
+            }
+        }
+        saveCustomProotSpaces(kept);
+        if (spaceId.equals(getActiveProotSpaceId())) {
+            setActiveProotSpaceId(ProotSpaceManager.DEFAULT_LEGACY_ID);
+        }
+    }
+
     public static byte[] serializePropertiesMap(Properties props) {
         if (props == null) return new byte[0];
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -463,6 +533,8 @@ public final class TerminalSettings {
         p.setProperty(KEY_SNIPPETS_DATA, SnippetManager.serialize(getSnippets()));
         p.setProperty(KEY_ROOT_CONTAINERS_V1, RootContainerManager.serializeSpecs(getCustomRootContainers()));
         p.setProperty(KEY_ACTIVE_ROOT_CONTAINER_ID, getActiveRootContainerId());
+        p.setProperty(KEY_PROOT_SPACES_V1, ProotSpaceManager.serializeList(getCustomProotSpaces()));
+        p.setProperty(KEY_ACTIVE_PROOT_SPACE_ID, getActiveProotSpaceId());
         return serializePropertiesMap(p);
     }
 
@@ -512,6 +584,12 @@ public final class TerminalSettings {
         }
         if (p.containsKey(KEY_ACTIVE_ROOT_CONTAINER_ID)) {
             setActiveRootContainerId(p.getProperty(KEY_ACTIVE_ROOT_CONTAINER_ID));
+        }
+        if (p.containsKey(KEY_PROOT_SPACES_V1)) {
+            saveCustomProotSpaces(ProotSpaceManager.parseList(p.getProperty(KEY_PROOT_SPACES_V1)));
+        }
+        if (p.containsKey(KEY_ACTIVE_PROOT_SPACE_ID)) {
+            setActiveProotSpaceId(p.getProperty(KEY_ACTIVE_PROOT_SPACE_ID));
         }
         return true;
     }

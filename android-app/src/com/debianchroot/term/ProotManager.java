@@ -67,9 +67,11 @@ public final class ProotManager {
     }
 
     public static ProotStatus inspectStatus(Context context) {
+        return inspectStatus(context, getRootfsDir(context), getLauncherScript(context));
+    }
+
+    public static ProotStatus inspectStatus(Context context, File rootfs, File script) {
         ProotStatus status = new ProotStatus();
-        File rootfs = getRootfsDir(context);
-        File script = getLauncherScript(context);
         File prootBin = getProotBinary(context);
         File loaderBin = getLoaderBinary(context);
 
@@ -209,6 +211,13 @@ public final class ProotManager {
     }
 
     public static void configureRootfs(File rootfsDir) throws IOException {
+        configureRootfs(rootfsDir, "debian12-proot");
+    }
+
+    public static void configureRootfs(File rootfsDir, String promptHost) throws IOException {
+        String safePromptHost = (promptHost != null && !promptHost.trim().isEmpty())
+            ? promptHost.trim().replaceAll("[^a-zA-Z0-9._-]", "-")
+            : "debian-proot";
         String[] dirs = {
             "tmp", "dev", "dev/shm", "proc", "sys", "sdcard", "storage/emulated/0", "root",
             ".l2s", "etc/apt/apt.conf.d", "etc/profile.d", "usr/sbin", "usr/local/bin", "etc/debianterm-proc"
@@ -275,7 +284,7 @@ public final class ProotManager {
             "export LANG=C.UTF-8\n" +
             "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
             "if [ -n \"$PS1\" ]; then\n" +
-            "    PS1='\\u@debian12-proot:\\w# '\n" +
+            "    PS1='\\u@" + safePromptHost + ":\\w# '\n" +
             "fi\n",
             0644);
 
@@ -471,7 +480,15 @@ public final class ProotManager {
     }
 
     public static File installLauncherScript(Context context, boolean disableSeccomp) throws IOException {
-        File script = getLauncherScript(context);
+        return installLauncherScript(context, getRootfsDir(context), getLauncherScript(context), disableSeccomp);
+    }
+
+    public static File installLauncherScript(
+        Context context,
+        File rootfsDir,
+        File script,
+        boolean disableSeccomp
+    ) throws IOException {
         File parent = script.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw new IOException("No se pudo crear directorio para el script PRoot: " + parent);
@@ -479,7 +496,7 @@ public final class ProotManager {
         String content = generateProotLauncherScript(
             context.getApplicationInfo().nativeLibraryDir,
             context.getFilesDir().getAbsolutePath(),
-            getRootfsDir(context).getAbsolutePath(),
+            rootfsDir.getAbsolutePath(),
             disableSeccomp
         );
         writeUtf8File(script, content, 0755);
@@ -487,10 +504,13 @@ public final class ProotManager {
     }
 
     public static boolean testProotRuntime(Context context, boolean disableSeccomp) {
+        return testProotRuntime(context, getRootfsDir(context), disableSeccomp);
+    }
+
+    public static boolean testProotRuntime(Context context, File rootfs, boolean disableSeccomp) {
         File prootBin = getProotBinary(context);
         File loaderBin = getLoaderBinary(context);
         File loader32Bin = getLoader32Binary(context);
-        File rootfs = getRootfsDir(context);
         File tmpDir = getTmpDir(context);
         if (!prootBin.canExecute() || !loaderBin.canExecute() || !rootfs.isDirectory()) {
             return false;
@@ -551,6 +571,20 @@ public final class ProotManager {
         boolean ok = TarExtractor.deleteRecursivelyNoFollow(getRootfsDir(context));
         TarExtractor.deleteRecursivelyNoFollow(getTmpDir(context));
         TarExtractor.deleteRecursivelyNoFollow(getLauncherScript(context));
+        return ok;
+    }
+
+    public static boolean uninstallSpace(Context context, ProotSpaceManager.ProotSpaceSpec spec) {
+        if (context == null || spec == null) return false;
+        if (spec.isDefaultLegacy) {
+            return uninstallRootfs(context);
+        }
+        File baseDir = spec.getBaseDir(context);
+        if (!ProotSpaceManager.isSafeProotSpaceDeletePath(context.getFilesDir(), baseDir)) {
+            return false;
+        }
+        boolean ok = TarExtractor.deleteRecursivelyNoFollow(baseDir);
+        TarExtractor.deleteRecursivelyNoFollow(spec.getLauncherScript(context));
         return ok;
     }
 

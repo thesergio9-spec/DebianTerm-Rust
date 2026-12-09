@@ -9,6 +9,7 @@ import com.debianchroot.term.DesktopManager;
 import com.debianchroot.term.ExtraKeysBarView;
 import com.debianchroot.term.PhantomProcessManager;
 import com.debianchroot.term.ProotManager;
+import com.debianchroot.term.ProotSpaceManager;
 import com.debianchroot.term.RfbClient;
 import com.debianchroot.term.RootContainerManager;
 import com.debianchroot.term.SnippetManager;
@@ -173,7 +174,8 @@ public final class VerifyAll {
         testRootContainerManager();
         testCleanMultiLineSelectionCopy();
         testRustHybridNativeCoreContract();
-        System.out.println("ALL 37 VERIFICATION TESTS PASSED.");
+        testProotSpaceManagerAndUnifiedSpacesContract();
+        System.out.println("ALL 38 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -3022,6 +3024,101 @@ public final class VerifyAll {
         System.out.println("[PASS] Test 37: Rust Hybrid multi-ABI native core (arm64-v8a="
             + (elf64.length / 1024) + "KB ELF64, armeabi-v7a=" + (elf32.length / 1024)
             + "KB ELF32, RustBridge & RustTerminalEmulator JNI API)");
+    }
+
+    private static void testProotSpaceManagerAndUnifiedSpacesContract() throws Exception {
+        // 1. ID sanitization and uniqueness
+        check("debian-13-lab".equals(ProotSpaceManager.sanitizeSpaceId("  Debian 13 Lab!! ")),
+            "sanitizeSpaceId failed");
+        check("proot-space".equals(ProotSpaceManager.sanitizeSpaceId("default")),
+            "Reserved 'default' ID must be remapped");
+        check("proot-space".equals(ProotSpaceManager.sanitizeSpaceId("   ")),
+            "Blank ID must fallback to proot-space");
+
+        ProotSpaceManager.ProotSpaceSpec def = ProotSpaceManager.ProotSpaceSpec.createDefaultLegacy();
+        ProotSpaceManager.ProotSpaceSpec s1 = ProotSpaceManager.ProotSpaceSpec.createManaged("Lab Python", "Lab | Python", "trixie");
+        ProotSpaceManager.ProotSpaceSpec s2 = ProotSpaceManager.ProotSpaceSpec.createManaged("Work", "Debian 12 Work", "bookworm");
+        check("Debian 13".equals(s1.getReleaseDisplay()) && "Debian 12".equals(s2.getReleaseDisplay()),
+            "getReleaseDisplay mismatch");
+
+        String dupId = ProotSpaceManager.ensureUniqueSpaceId("Lab Python", Arrays.asList(def, s1, s2));
+        check("lab-python-2".equals(dupId), "ensureUniqueSpaceId expected lab-python-2, got " + dupId);
+
+        // 2. Serialization round-trip (pipe escaping, skipping default legacy)
+        String serialized = ProotSpaceManager.serializeList(Arrays.asList(def, s1, s2));
+        check(!serialized.contains("default|"), "Default legacy must not be serialized as custom");
+        List<ProotSpaceManager.ProotSpaceSpec> parsed = ProotSpaceManager.parseList(serialized);
+        check(parsed.size() == 2, "Expected 2 parsed PRoot spaces, got " + parsed.size());
+        check(parsed.get(0).id.equals("lab-python") && "Lab | Python".equals(parsed.get(0).name)
+            && "trixie".equals(parsed.get(0).release), "First parsed PRoot space mismatch");
+        check(parsed.get(1).id.equals("work") && "Debian 12 Work".equals(parsed.get(1).name)
+            && "bookworm".equals(parsed.get(1).release), "Second parsed PRoot space mismatch");
+
+        // 3. Path resolution and delete safety guards
+        File fakeFilesDir = Files.createTempDirectory("debianterm-proot-spaces-test").toFile();
+        try {
+            File defRootfs = def.resolveRootfsDir(fakeFilesDir);
+            File defScript = def.resolveLauncherScript(fakeFilesDir);
+            check(defRootfs.getPath().endsWith("/debian12-proot"), "Legacy rootfs path mismatch: " + defRootfs);
+            check(defScript.getPath().endsWith("/bin/start-debian12-proot.sh"), "Legacy launcher mismatch: " + defScript);
+
+            File customRootfs = s1.resolveRootfsDir(fakeFilesDir);
+            File customBase = s1.resolveBaseDir(fakeFilesDir);
+            File customScript = s1.resolveLauncherScript(fakeFilesDir);
+            check(customRootfs.getPath().endsWith("/proot-spaces/lab-python/rootfs"), "Managed rootfs mismatch: " + customRootfs);
+            check(customScript.getPath().endsWith("/bin/start-proot-lab-python.sh"), "Managed launcher mismatch: " + customScript);
+
+            check(ProotSpaceManager.isSafeProotSpaceDeletePath(fakeFilesDir, defRootfs),
+                "Legacy rootfs must be allowed for PRoot uninstall");
+            check(ProotSpaceManager.isSafeProotSpaceDeletePath(fakeFilesDir, customBase),
+                "Managed PRoot space dir must be allowed");
+            check(ProotSpaceManager.isSafeProotSpaceDeletePath(fakeFilesDir, customRootfs),
+                "Managed PRoot rootfs dir must be allowed");
+            check(!ProotSpaceManager.isSafeProotSpaceDeletePath(fakeFilesDir, fakeFilesDir),
+                "filesDir itself must NEVER be deletable");
+            check(!ProotSpaceManager.isSafeProotSpaceDeletePath(fakeFilesDir, new File(fakeFilesDir, "proot-spaces")),
+                "proot-spaces root container must NEVER be deletable");
+            check(!ProotSpaceManager.isSafeProotSpaceDeletePath(fakeFilesDir, new File("/data/local/debian")),
+                "Root chroot path must NEVER be deletable by PRoot space guard");
+            check(!ProotSpaceManager.isSafeProotSpaceDeletePath(fakeFilesDir, new File(fakeFilesDir, "proot-spaces/../bin")),
+                "Traversal path must NEVER be deletable");
+
+            // 4. POSIX sh -n syntax check on generated launcher for custom PRoot space
+            String launcher = ProotManager.generateProotLauncherScript(
+                "/data/app/lib/arm64",
+                fakeFilesDir.getAbsolutePath(),
+                customRootfs.getAbsolutePath(),
+                false
+            );
+            Path tmpScript = Files.createTempFile("proot-space-launcher", ".sh");
+            try {
+                Files.write(tmpScript, launcher.getBytes(StandardCharsets.UTF_8));
+                Process p = new ProcessBuilder("sh", "-n", tmpScript.toString()).start();
+                int code = p.waitFor();
+                check(code == 0, "Custom PRoot space launcher failed sh -n with code " + code);
+            } finally {
+                Files.deleteIfExists(tmpScript);
+            }
+        } finally {
+            TarExtractor.deleteRecursivelyNoFollow(fakeFilesDir);
+        }
+
+        // 5. Reflection contracts for multi-space PRoot install & session APIs
+        Method installMethod = ChrootInstaller.class.getMethod("installProotSpace",
+            android.content.Context.class,
+            ProotSpaceManager.ProotSpaceSpec.class,
+            AtomicBoolean.class,
+            ChrootInstaller.ProgressListener.class);
+        check(Modifier.isPublic(installMethod.getModifiers()) && Modifier.isStatic(installMethod.getModifiers()),
+            "ChrootInstaller.installProotSpace must be public static");
+
+        Method sessionMethod = DebianTermService.class.getMethod("createProotSpaceSession",
+            ProotSpaceManager.ProotSpaceSpec.class,
+            TerminalSessionClient.class);
+        check(Modifier.isPublic(sessionMethod.getModifiers()),
+            "DebianTermService.createProotSpaceSession must be public");
+
+        System.out.println("[PASS] Test 38: ProotSpaceManager multi-space serialization, delete guards, sh -n launcher & service contracts");
     }
 
     private static String fetchText(String urlStr) throws Exception {
