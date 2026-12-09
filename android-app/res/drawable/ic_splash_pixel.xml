@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+
+    <!-- Subtle retro pixel sparks around the terminal window -->
+    <path android:fillColor="#D70A53" android:pathData="M2,3 h1 v1 h-1 z" />
+    <path android:fillColor="#58A6FF" android:pathData="M28,2 h2 v2 h-2 z" />
+    <path android:fillColor="#3FB950" android:pathData="M30,6 h1 v1 h-1 z" />
+    <path android:fillColor="#58A6FF" android:pathData="M1,26 h1 v1 h-1 z" />
+    <path android:fillColor="#FF2E74" android:pathData="M29,28 h1 v1 h-1 z" />
+
+    <!-- Pixel 3D drop shadow (+1, +1) -->
+    <path
+        android:fillColor="#4A0920"
+        android:pathData="M5,26 h23 v1 h-23 z M28,7 h1 v19 h-1 z M27,25 h1 v1 h-1 z" />
+
+    <!-- Outer beveled pixel border (Debian Crimson) -->
+    <path
+        android:fillColor="#D70A53"
+        android:pathData="M4,5 h23 v1 h-23 z M4,25 h23 v1 h-23 z M3,6 h1 v19 h-1 z M27,6 h1 v19 h-1 z" />
+
+    <!-- Top highlight edge (retro pixel bevel shine) -->
+    <path
+        android:fillColor="#FF5C93"
+        android:pathData="M5,5 h14 v1 h-14 z M3,6 h1 v5 h-1 z" />
+
+    <!-- Terminal title bar -->
+    <path
+        android:fillColor="#1C2333"
+        android:pathData="M4,6 h23 v4 h-23 z" />
+
+    <!-- Title bar divider -->
+    <path
+        android:fillColor="#30363D"
+        android:pathData="M4,10 h23 v1 h-23 z" />
+
+    <!-- Terminal screen dark body -->
+    <path
+        android:fillColor="#0D1117"
+        android:pathData="M4,11 h23 v14 h-23 z" />
+
+    <!-- Subtle scanline tint rows inside screen -->
+    <path
+        android:fillColor="#111722"
+        android:pathData="M4,12 h23 v1 h-23 z M4,16 h23 v1 h-23 z M4,20 h23 v1 h-23 z M4,24 h23 v1 h-23 z" />
+
+    <!-- Pixel traffic-light window dots (2x2 px each) -->
+    <path android:fillColor="#FF5F56" android:pathData="M6,7 h2 v2 h-2 z" />
+    <path android:fillColor="#FFBD2E" android:pathData="M9,7 h2 v2 h-2 z" />
+    <path android:fillColor="#3FB950" android:pathData="M12,7 h2 v2 h-2 z" />
+
+    <!-- Right mini status bar pixels -->
+    <path android:fillColor="#30363D" android:pathData="M21,7 h4 v2 h-4 z" />
+
+    <!-- Pixel-art ">" prompt (stepped 2px strokes) -->
+    <path
+        android:fillColor="#D70A53"
+        android:pathData="M7,13 h2 v1 h-2 z M8,14 h2 v1 h-2 z M9,15 h2 v1 h-2 z M10,16 h2 v1 h-2 z M11,17 h2 v1 h-2 z M10,18 h2 v1 h-2 z M9,19 h2 v1 h-2 z M8,20 h2 v1 h-2 z M7,21 h2 v1 h-2 z" />
+
+    <!-- Prompt bright highlight pixels -->
+    <path
+        android:fillColor="#FF5C93"
+        android:pathData="M7,13 h1 v1 h-1 z M8,14 h1 v1 h-1 z M9,15 h1 v1 h-1 z M10,16 h1 v1 h-1 z M11,17 h1 v1 h-1 z" />
+
+    <!-- Pixel-art "_" cursor block + subtle shadow -->
+    <path
+        android:fillColor="#484F58"
+        android:pathData="M16,22 h8 v1 h-8 z" />
+    <path
+        android:fillColor="#E6EDF3"
+        android:pathData="M16,20 h8 v2 h-8 z" />
+</vector>

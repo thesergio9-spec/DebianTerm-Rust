@@ -24,6 +24,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.Editable;
@@ -50,6 +51,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
@@ -119,6 +121,37 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     private TerminalSettings mSettings;
     private FrameLayout mRootFrame;
+    private View mSplashOverlay;
+    private View[] mSplashPixelBlocks;
+    private TextView mSplashStatusTv;
+    private final Handler mSplashHandler = new Handler(Looper.getMainLooper());
+    private long mSplashStartMs = 0L;
+    private boolean mSplashDismissed = false;
+    private int mSplashAnimStep = 0;
+    private static final long SPLASH_MIN_DURATION_MS = 700L;
+    private static final long SPLASH_MAX_DURATION_MS = 2200L;
+    private final Runnable mSplashTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (mSplashDismissed || mSplashOverlay == null || mSplashPixelBlocks == null) return;
+            int n = mSplashPixelBlocks.length;
+            int active = mSplashAnimStep % (n + 2);
+            for (int i = 0; i < n; i++) {
+                int color;
+                if (i == active || i == active - 1) {
+                    color = Color.parseColor("#FF5C93");
+                } else if (i < active) {
+                    color = Color.parseColor("#D70A53");
+                } else {
+                    color = Color.parseColor("#21262D");
+                }
+                mSplashPixelBlocks[i].setBackgroundColor(color);
+            }
+            mSplashAnimStep++;
+            mSplashHandler.postDelayed(this, 90L);
+        }
+    };
+    private final Runnable mSplashSafetyTimeout = () -> dismissSplashSmooth();
     private SlideDrawerLayout mDrawerLayout;
     private ScrollView mDashboardView;
     private LinearLayout mDesktopView;
@@ -345,6 +378,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             }
 
             if (!sessions.isEmpty()) {
+                dismissSplashImmediate();
                 TerminalSession target = mService.hasSession(mCurrentSession) ? mCurrentSession : null;
                 if (target == null) {
                     for (int i = sessions.size() - 1; i >= 0; i--) {
@@ -389,11 +423,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        setTheme(R.style.AppTheme);
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         mSettings = new TerminalSettings(this);
+        mSplashStartMs = SystemClock.uptimeMillis();
         setContentView(buildRootLayout());
+        startSplashPixelAnimation();
 
         mTerminalView.setTerminalViewClient(this);
         mTerminalView.setSoftKeyboardPansMainScreen(mSettings.isSoftKeyboardPanMainScreen());
@@ -549,6 +586,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
     @Override
     protected void onDestroy() {
+        mSplashHandler.removeCallbacksAndMessages(null);
         disconnectDesktopBackends();
         unregisterX11Receiver();
         if (mBound) {
@@ -607,7 +645,145 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mRootFrame.addView(mDashboardView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        mSplashOverlay = buildSplashOverlayView();
+        mRootFrame.addView(mSplashOverlay, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         return mRootFrame;
+    }
+
+    private View buildSplashOverlayView() {
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setGravity(Gravity.CENTER);
+        overlay.setBackgroundColor(Color.parseColor("#0D1117"));
+        overlay.setPadding(dp(28), dp(28), dp(28), dp(28));
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+
+        ImageView pixelLogo = new ImageView(this);
+        pixelLogo.setImageResource(R.drawable.ic_splash_pixel);
+        pixelLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        pixelLogo.setAlpha(0.35f);
+        pixelLogo.setScaleX(0.90f);
+        pixelLogo.setScaleY(0.90f);
+        pixelLogo.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(260L)
+            .start();
+        overlay.addView(pixelLogo, new LinearLayout.LayoutParams(dp(136), dp(136)));
+
+        TextView title = new TextView(this);
+        title.setText("DEBIANTERM");
+        title.setTextColor(Color.parseColor("#E6EDF3"));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
+        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        title.setLetterSpacing(0.16f);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.topMargin = dp(18);
+        overlay.addView(title, tLp);
+
+        TextView sub = new TextView(this);
+        sub.setText("[ RUST HYBRID • DEBIAN ]");
+        sub.setTextColor(Color.parseColor("#FF5C93"));
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        sub.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        sub.setLetterSpacing(0.08f);
+        sub.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = dp(6);
+        overlay.addView(sub, sLp);
+
+        // Pixel-art stepped progress bar (8 crisp square pixel blocks inside a 1dp pixel frame)
+        LinearLayout barFrame = new LinearLayout(this);
+        barFrame.setOrientation(LinearLayout.HORIZONTAL);
+        barFrame.setGravity(Gravity.CENTER);
+        barFrame.setPadding(dp(5), dp(5), dp(5), dp(5));
+        GradientDrawable frameBg = new GradientDrawable();
+        frameBg.setColor(Color.parseColor("#161B22"));
+        frameBg.setStroke(dp(1), Color.parseColor("#30363D"));
+        barFrame.setBackground(frameBg);
+
+        int blockCount = 8;
+        mSplashPixelBlocks = new View[blockCount];
+        for (int i = 0; i < blockCount; i++) {
+            View block = new View(this);
+            block.setBackgroundColor(Color.parseColor("#21262D"));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(10), dp(10));
+            if (i > 0) bLp.leftMargin = dp(5);
+            barFrame.addView(block, bLp);
+            mSplashPixelBlocks[i] = block;
+        }
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.topMargin = dp(24);
+        overlay.addView(barFrame, barLp);
+
+        mSplashStatusTv = new TextView(this);
+        mSplashStatusTv.setText("Iniciando espacios Debian...");
+        mSplashStatusTv.setTextColor(Color.parseColor("#6E7681"));
+        mSplashStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        mSplashStatusTv.setTypeface(Typeface.MONOSPACE);
+        mSplashStatusTv.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(12);
+        overlay.addView(mSplashStatusTv, stLp);
+
+        return overlay;
+    }
+
+    private void startSplashPixelAnimation() {
+        mSplashDismissed = false;
+        mSplashAnimStep = 0;
+        mSplashHandler.removeCallbacks(mSplashTickRunnable);
+        mSplashHandler.removeCallbacks(mSplashSafetyTimeout);
+        mSplashHandler.post(mSplashTickRunnable);
+        mSplashHandler.postDelayed(mSplashSafetyTimeout, SPLASH_MAX_DURATION_MS);
+    }
+
+    private void scheduleSplashDismiss() {
+        if (mSplashDismissed || mSplashOverlay == null) return;
+        long elapsed = SystemClock.uptimeMillis() - mSplashStartMs;
+        long remain = Math.max(0L, SPLASH_MIN_DURATION_MS - elapsed);
+        mSplashHandler.removeCallbacks(mSplashSafetyTimeout);
+        if (remain == 0L) {
+            dismissSplashSmooth();
+        } else {
+            mSplashHandler.postDelayed(this::dismissSplashSmooth, remain);
+        }
+    }
+
+    private void dismissSplashSmooth() {
+        if (mSplashDismissed || mSplashOverlay == null) return;
+        mSplashDismissed = true;
+        mSplashHandler.removeCallbacks(mSplashTickRunnable);
+        mSplashHandler.removeCallbacks(mSplashSafetyTimeout);
+        if (mSplashPixelBlocks != null) {
+            for (View b : mSplashPixelBlocks) {
+                b.setBackgroundColor(Color.parseColor("#D70A53"));
+            }
+        }
+        final View overlay = mSplashOverlay;
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(240L)
+            .withEndAction(() -> overlay.setVisibility(View.GONE))
+            .start();
+    }
+
+    private void dismissSplashImmediate() {
+        if (mSplashDismissed || mSplashOverlay == null) return;
+        mSplashDismissed = true;
+        mSplashHandler.removeCallbacks(mSplashTickRunnable);
+        mSplashHandler.removeCallbacks(mSplashSafetyTimeout);
+        mSplashOverlay.animate().cancel();
+        mSplashOverlay.setVisibility(View.GONE);
     }
 
     private boolean isTerminalVisible() {
@@ -668,6 +844,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     }
 
     private void showTerminalView() {
+        dismissSplashImmediate();
         restoreDefaultOrientation();
         if (mDashboardView != null) mDashboardView.setVisibility(View.GONE);
         if (mDesktopView != null) mDesktopView.setVisibility(View.GONE);
@@ -2915,6 +3092,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 }
                 renderDashboardReport(report);
                 updateChrootStatusBadges(report);
+                scheduleSplashDismiss();
                 if (allowAutoEnter && mSettings.isAutoEnterTerminal() && mService != null && mService.getSessions().isEmpty()) {
                     tryAutoEnterPreferredMode(report);
                 }
