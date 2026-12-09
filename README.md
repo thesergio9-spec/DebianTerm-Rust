@@ -1,8 +1,10 @@
-# DebianTerm Core (Rust — Phases 1 & 2)
+# DebianTerm (Rust Hybrid Edition)
 
-Safe Rust (`#![forbid(unsafe_code)]`) implementation of **DebianTerm**'s terminal emulation, graphics decoding, archive extraction, and isolated POSIX PTY engines (Hybrid Option 1 architecture) — Rust-hybrid edition of [thesergio9-spec/DebianTerm](https://github.com/thesergio9-spec/DebianTerm).
+> **Primary active repository for DebianTerm** (succeeds the legacy pure-Java archive at [thesergio9-spec/DebianTerm](https://github.com/thesergio9-spec/DebianTerm)). Same application ID (`com.debianchroot.term`) and signing key — upgrades directly in-place without losing Debian installations, containers, or settings.
 
-> **Download Hybrid APK (`v2.5.4-rust` • `arm64-v8a` Rust native + automatic Java fallback):** [Latest Release](https://github.com/thesergio9-spec/DebianTerm-Rust/releases/latest)
+Safe Rust (`#![forbid(unsafe_code)]`) implementation of **DebianTerm**'s terminal emulation, graphics decoding, archive extraction, and isolated POSIX PTY engines (Hybrid Option 1 architecture) with **automatic Java fallback** and full Android UI, Native X11 (`libXlorie`), VNC, Root Multi-Container Manager, and Safe Debian Upgrade Wizard.
+
+> **Download Signed Hybrid APK (`v2.5.4-rust` • `arm64-v8a` Rust native + automatic Java fallback):** [Latest Release](https://github.com/thesergio9-spec/DebianTerm-Rust/releases/latest)
 
 ## Architecture (Option 1 — Hybrid Core)
 
@@ -66,6 +68,11 @@ python3 parity/run_phase2_parity_and_bench.py parity --seeds 50
 
 # Assemble & sign Android Hybrid APK (bundling jniLibs/arm64-v8a/libdebianterm_core.so + automatic Java fallback)
 bash android-app/build-apk.sh
+
+# Run full Android/Java verification suite (37 JVM tests covering UI, Root Containers, Upgrade Wizard, Clean Copy & ELF64 Rust contract)
+(cd android-app && mkdir -p build/test-classes && \
+  javac -encoding UTF-8 -cp build/classes:/opt/android-sdk/android.jar:libs/xz-1.9.jar -d build/test-classes tests/VerifyAll.java && \
+  java -cp build/test-classes:build/classes:/opt/android-sdk/android.jar:libs/xz-1.9.jar VerifyAll)
 ```
 
 ## Android Hybrid Integration (`android-app/`)
@@ -73,7 +80,7 @@ bash android-app/build-apk.sh
 [`android-app/`](android-app/) contains the complete APK source shell wired end-to-end via [`RustBridge.java`](android-app/src/com/debianchroot/term/RustBridge.java) and [`RustTerminalEmulator.java`](android-app/src/com/debianchroot/term/RustTerminalEmulator.java):
 - **Full Rust-first hot paths + automatic Java fallback:** [`TerminalEmulator.java`](android-app/src/com/termux/terminal/TerminalEmulator.java), [`TerminalRenderer.java`](android-app/src/com/termux/view/TerminalRenderer.java), [`TerminalSearch.java`](android-app/src/com/debianchroot/term/TerminalSearch.java), [`KeyHandler.java`](android-app/src/com/termux/terminal/KeyHandler.java), [`TerminalSession.java`](android-app/src/com/termux/terminal/TerminalSession.java), [`SixelDecoder.java`](android-app/src/com/termux/terminal/SixelDecoder.java), and [`TarExtractor.java`](android-app/src/com/debianchroot/term/TarExtractor.java) route automatically through `libdebianterm_core.so` when loaded and fall back seamlessly to Java otherwise. [`RfbClient.java`](android-app/src/com/debianchroot/term/RfbClient.java) intentionally keeps `decodeBgrxToPixels` on zero-copy Java ART JIT (`92.77 ms` vs `372.31 ms` for 60×720p frames on Note 10+ due to JNI framebuffer copy overhead).
 - **On-device Android 15 ART Benchmarks (Galaxy Note 10+ `SM-N975F`, `app_process64`):** **`6.08×`** faster VT/ANSI/CJK stream ingestion (`645.37 ms` vs `3926.38 ms`, `50,000` lines / `5.72 MB`, `0.00 MB` vs `20.23 MB` emulator Java heap, `26.65 MB` lower peak RSS), **`3.13×`** faster Sixel decode (`10.96 ms` vs `34.26 ms`), **`2.93×`** faster `.tar.xz` extraction (`45.20 ms` vs `132.37 ms`), and **`1.87×`** faster 10k-row scrollback search (`682.57 ms` vs `1277.66 ms`).
-- **Full `v2.5.4` UI & Feature Parity with [DebianTerm](https://github.com/thesergio9-spec/DebianTerm):** includes the **Root Multi-Container Manager** (`RootContainerManager` — isolated directories with Linux namespaces `unshare`/`setsid` & sparse `ext4` `.img` loopback images, SELinux-enforcing Android 15 compatibility, cross-format sparse cloning, offline `.img` expansion, and protected `/data/local/debian`), the **In-App Safe Debian Upgrade Wizard** (`DebianUpgradeManager` — package updates & 2-phase `Debian 11→12→13` upgrades with `/etc/apt` rollback, isolated 3rd-party repo reactivation, differential `rc` purge & large `/root` detection), and synchronized scroll/sub-row text selection across `DECSET` mouse modes (Rust + Java).
+- **Full Feature Set (`v2.5.4-rust`+):** includes the **Root Multi-Container Manager** (`RootContainerManager` — isolated directories with Linux namespaces `unshare`/`setsid` & sparse `ext4` `.img` loopback images, SELinux-enforcing Android 15 compatibility, cross-format sparse cloning, offline `.img` expansion, and protected `/data/local/debian`), the **In-App Safe Debian Upgrade Wizard** (`DebianUpgradeManager` — package updates & 2-phase `Debian 11→12→13` upgrades with `/etc/apt` rollback, isolated 3rd-party repo reactivation, differential `rc` purge & large `/root` detection), **clean multi-line text copy** (clears stale `line_wrap` on erase/LF, trims padded wraps/NBSP & smart TUI margin dedent), and synchronized scroll/sub-row text selection across `DECSET` mouse modes (Rust + Java).
 - **Verified Android `arm64-v8a` Binary (`minSdkVersion 24` + 16 KB page-aligned):**
   - Bundled at [`android-app/jniLibs/arm64-v8a/libdebianterm_core.so`](android-app/jniLibs/arm64-v8a/libdebianterm_core.so) (`543K`, `ELF64 AArch64`, `DT_NEEDED=[libdl.so, libc.so]`, `LOAD Align 0x4000`, `44` JNI exports).
   - Linked with `rust-lld` against official AOSP NDK r27d API-24 stubs + static `libunwind.a` (zero `@LIBC_P+` or `UND _Unwind_*` dependencies).

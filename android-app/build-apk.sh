@@ -106,7 +106,15 @@ PYEOF
 echo "[6/7] Aligning APK with zipalign..."
 zipalign -f -p 4 build/unaligned.apk build/aligned.apk
 
-KEYSTORE="${KEYSTORE:-$ROOT_DIR/build/debug.keystore}"
+if [ -z "${KEYSTORE:-}" ]; then
+  if [ -f /root/.config/debianterm/debianterm.keystore ]; then
+    KEYSTORE=/root/.config/debianterm/debianterm.keystore
+  elif [ -f /root/debian-termux/debianterm.keystore ]; then
+    KEYSTORE=/root/debian-termux/debianterm.keystore
+  else
+    KEYSTORE="$ROOT_DIR/build/debug.keystore"
+  fi
+fi
 if [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -v \
     -keystore "$KEYSTORE" \
@@ -119,7 +127,7 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=DebianTermHybrid,O=Homelab,C=ES" >/dev/null 2>&1
 fi
 
-echo "[7/7] Signing and verifying APK..."
+echo "[7/7] Signing and verifying APK (keystore: $KEYSTORE)..."
 apksigner sign \
   --ks "$KEYSTORE" \
   --ks-key-alias debianterm \
@@ -129,4 +137,9 @@ apksigner sign \
   build/aligned.apk
 
 apksigner verify --verbose build/DebianTerm-rust-hybrid.apk
+VERSION_NAME="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml | head -n 1)"
+if [ "${SKIP_DOWNLOAD_COPY:-0}" != "1" ] && [ -d /sdcard/Download ] && [ -w /sdcard/Download ] && [ -n "$VERSION_NAME" ]; then
+  cp build/DebianTerm-rust-hybrid.apk "/sdcard/Download/DebianTerm-v${VERSION_NAME}-rust-hybrid.apk"
+  echo "Copiado a /sdcard/Download/DebianTerm-v${VERSION_NAME}-rust-hybrid.apk"
+fi
 ls -lh build/DebianTerm-rust-hybrid.apk
