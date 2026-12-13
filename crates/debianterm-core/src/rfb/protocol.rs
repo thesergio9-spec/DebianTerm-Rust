@@ -9,7 +9,7 @@
 //! assert!(checked_rect_byte_len(65_535, 65_535).is_err());
 //! ```
 
-use super::{
+use super::types::{
     ENCODING_COPYRECT, ENCODING_DESKTOP_SIZE, ENCODING_EXTENDED_DESKTOP_SIZE, ENCODING_RAW,
     ENCODING_ZLIB,
 };

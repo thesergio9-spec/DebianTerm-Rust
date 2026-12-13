@@ -5,7 +5,7 @@ use super::protocol::{
     DEFAULT_ENCODINGS, encode_framebuffer_update_request, encode_set_encodings,
     encode_set_pixel_format_32bgrx, negotiate_version_minor, vnc_auth_encrypt,
 };
-use super::RfbSessionInfo;
+use super::types::RfbSessionInfo;
 use crate::CoreError;
 use std::io::{Read, Write};
 

@@ -23,7 +23,7 @@ use super::protocol::{
     checked_rect_byte_len, encode_client_cut_text, encode_framebuffer_update_request,
     encode_key_event, encode_pointer_event, encode_set_desktop_size,
 };
-use super::{
+use super::types::{
     ENCODING_COPYRECT, ENCODING_DESKTOP_SIZE, ENCODING_EXTENDED_DESKTOP_SIZE, ENCODING_RAW,
     ENCODING_ZLIB, RfbEvent, RfbSessionInfo,
 };
