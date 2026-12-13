@@ -3257,6 +3257,7 @@ public final class VerifyAll {
         check(entry.contains("clear_session_files") && entry.contains("cleanup_session_procs")
             && entry.contains("stop_all_chroot_procs") && entry.contains("DEBIANTERM_SESSION_ID")
             && entry.contains("DEBIANTERM_KEEP_ALIVE") && entry.contains("trap '' HUP INT TERM")
+            && entry.contains("_dt_has_oc_client") && entry.contains("_dt_check_stale_ns")
             && entry.contains("cleanup)") && entry.contains("procs)"),
             "Entry script missing hardened lifecycle helpers or subcommands");
         String cleanupCmd = ChrootManager.buildCleanupOrphansCommand("/data/local/debian", "/data/local/bin/debian");

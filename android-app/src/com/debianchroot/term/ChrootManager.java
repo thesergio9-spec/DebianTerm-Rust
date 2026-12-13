@@ -493,6 +493,19 @@ public final class ChrootManager {
         sb.append("_dt_sdir='/dev/chroot_sessions'\n");
         sb.append("if [ \"$C\" != '/data/local/debian' ]; then _dt_sdir=\"/dev/chroot_sessions/$(printf '%s' \"$C\" | tr -c 'A-Za-z0-9._-' '_')\"; fi\n");
         sb.append("_dt_procs=0; _dt_orphans=0; _dt_ns_list=''\n");
+        sb.append("_dt_init_ns=$(readlink /proc/1/ns/mnt 2>/dev/null || true)\n");
+        sb.append("_dt_self_ns=$(readlink /proc/self/ns/mnt 2>/dev/null || true)\n");
+        sb.append("_dt_has_oc_cli=0\n");
+        sb.append("for _p in /proc/[0-9]*; do\n");
+        sb.append("  _pid=${_p#/proc/}; [ \"$_pid\" = \"$$\" ] || [ \"$_pid\" = '1' ] && continue\n");
+        sb.append("  _r=$(readlink \"$_p/root\" 2>/dev/null) || continue\n");
+        sb.append("  case \"$_r\" in \"$C\"|\"$C\"/*|\"$_dt_c_real\"|\"$_dt_c_real\"/*) ;; *) continue ;; esac\n");
+        sb.append("  _cm=$(cat \"$_p/comm\" 2>/dev/null || true)\n");
+        sb.append("  if [ \"$_cm\" = 'opencode' ]; then\n");
+        sb.append("    _st=$(cat \"$_p/stat\" 2>/dev/null || true)\n");
+        sb.append("    if [ -n \"$_st\" ]; then _sr=${_st##*) }; set -- $_sr; [ \"$2\" != '1' ] && _dt_has_oc_cli=1 && break; fi\n");
+        sb.append("  fi\n");
+        sb.append("done\n");
         sb.append("for _p in /proc/[0-9]*; do\n");
         sb.append("  _pid=${_p#/proc/}\n");
         sb.append("  [ \"$_pid\" = \"$$\" ] && continue\n");
@@ -513,14 +526,27 @@ public final class ChrootManager {
         sb.append("    _pp=''; if [ -n \"$_st\" ]; then _sr=${_st##*) }; set -- $_sr; _pp=$2; fi\n");
         sb.append("    if [ \"$_cm\" = 'opencode-pty' ] && [ \"$_pp\" = '1' ]; then\n");
         sb.append("      _o=1\n");
-        sb.append("    elif [ -r \"$_p/environ\" ]; then\n");
-        sb.append("      _sid=$(dd if=\"$_p/environ\" bs=4096 count=16 2>/dev/null | tr '\\0' '\\n' | sed -n 's/^DEBIANTERM_SESSION_ID=//p' | head -n 1)\n");
-        sb.append("      case \"$_sid\" in\n");
-        sb.append("        dt_*_*)\n");
-        sb.append("          _srest=${_sid#dt_}; _spid=${_srest%%_*}\n");
-        sb.append("          if [ ! -f \"$_dt_sdir/$_spid\" ] || ! kill -0 \"$_spid\" 2>/dev/null; then _o=1; fi\n");
-        sb.append("          ;;\n");
-        sb.append("      esac\n");
+        sb.append("    elif [ \"$_cm\" = 'opencode' ] && [ \"$_pp\" = '1' ] && [ \"$_dt_has_oc_cli\" -eq 0 ]; then\n");
+        sb.append("      _o=1\n");
+        sb.append("    else\n");
+        sb.append("      _ka=0\n");
+        sb.append("      case \"$_cm\" in tailscaled|tailscale-fwmar|sshd|nginx|mariadbd|mysqld|postgres|redis-server|php-fpm*|cron|crond|tmux*|screen|dockerd|containerd|dbus-daemon|systemd) _ka=1 ;; esac\n");
+        sb.append("      if [ \"$_ka\" -eq 0 ] && [ -r \"$_p/environ\" ]; then\n");
+        sb.append("        _env_txt=$(dd if=\"$_p/environ\" bs=4096 count=16 2>/dev/null | tr '\\0' '\\n')\n");
+        sb.append("        printf '%s\\n' \"$_env_txt\" | grep -qx 'DEBIANTERM_KEEP_ALIVE=1' && _ka=1\n");
+        sb.append("        if [ \"$_ka\" -eq 0 ]; then\n");
+        sb.append("          _sid=$(printf '%s\\n' \"$_env_txt\" | sed -n 's/^DEBIANTERM_SESSION_ID=//p' | head -n 1)\n");
+        sb.append("          case \"$_sid\" in\n");
+        sb.append("            dt_*_*)\n");
+        sb.append("              _srest=${_sid#dt_}; _spid=${_srest%%_*}\n");
+        sb.append("              if [ ! -f \"$_dt_sdir/$_spid\" ] || ! kill -0 \"$_spid\" 2>/dev/null; then _o=1; fi\n");
+        sb.append("              ;;\n");
+        sb.append("          esac\n");
+        sb.append("        fi\n");
+        sb.append("      fi\n");
+        sb.append("      if [ \"$_o\" -eq 0 ] && [ \"$_ka\" -eq 0 ] && [ \"$_pp\" = '1' ] && [ -n \"$_dt_init_ns\" ] && [ \"$_dt_self_ns\" = \"$_dt_init_ns\" ] && [ -n \"$_ns\" ] && [ \"$_ns\" != \"$_dt_init_ns\" ]; then\n");
+        sb.append("        _o=1\n");
+        sb.append("      fi\n");
         sb.append("    fi\n");
         sb.append("  fi\n");
         sb.append("  [ \"$_o\" -eq 1 ] && _dt_orphans=$((_dt_orphans + 1))\n");
@@ -920,6 +946,24 @@ public final class ChrootManager {
             "\n" +
             "cleanup_orphans() {\n" +
             "    _dt_live=$(count_live_sessions)\n" +
+            "    _dt_init_ns=$(readlink /proc/1/ns/mnt 2>/dev/null || true)\n" +
+            "    _dt_self_ns=$(readlink /proc/self/ns/mnt 2>/dev/null || true)\n" +
+            "    _dt_check_stale_ns=0\n" +
+            "    if [ \"${USE_NAMESPACES:-0}\" != '1' ] && [ -n \"$_dt_init_ns\" ] && [ \"$_dt_self_ns\" = \"$_dt_init_ns\" ]; then\n" +
+            "        _dt_check_stale_ns=1\n" +
+            "    fi\n" +
+            "    _dt_has_oc_client=0\n" +
+            "    for _dt_p in /proc/[0-9]*; do\n" +
+            "        _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
+            "        _dt_cm=$(cat \"$_dt_p/comm\" 2>/dev/null || true)\n" +
+            "        if [ \"$_dt_cm\" = 'opencode' ]; then\n" +
+            "            _dt_pp=$(_dt_proc_ppid \"${_dt_p#/proc/}\" 2>/dev/null || true)\n" +
+            "            if [ -n \"$_dt_pp\" ] && [ \"$_dt_pp\" != '1' ]; then\n" +
+            "                _dt_has_oc_client=1\n" +
+            "                break\n" +
+            "            fi\n" +
+            "        fi\n" +
+            "    done\n" +
             "    _dt_pids=''\n" +
             "    for _dt_p in /proc/[0-9]*; do\n" +
             "        _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
@@ -939,7 +983,7 @@ public final class ChrootManager {
             "                    fi\n" +
             "                    ;;\n" +
             "                opencode)\n" +
-            "                    if [ \"$_dt_live\" -eq 0 ] && [ \"$_dt_ppid\" = '1' ]; then\n" +
+            "                    if [ \"$_dt_ppid\" = '1' ] && ( [ \"$_dt_live\" -eq 0 ] || [ \"$_dt_has_oc_client\" -eq 0 ] ); then\n" +
             "                        _dt_hit=1\n" +
             "                    fi\n" +
             "                    ;;\n" +
@@ -957,6 +1001,12 @@ public final class ChrootManager {
             "                    fi\n" +
             "                    ;;\n" +
             "            esac\n" +
+            "            if [ \"$_dt_hit\" -eq 0 ] && [ \"$_dt_check_stale_ns\" -eq 1 ] && [ \"$_dt_ppid\" = '1' ]; then\n" +
+            "                _dt_pns=$(readlink \"$_dt_p/ns/mnt\" 2>/dev/null || true)\n" +
+            "                if [ -n \"$_dt_pns\" ] && [ \"$_dt_pns\" != \"$_dt_init_ns\" ]; then\n" +
+            "                    _dt_hit=1\n" +
+            "                fi\n" +
+            "            fi\n" +
             "        fi\n" +
             "        if [ \"$_dt_hit\" -eq 1 ]; then\n" +
             "            _dt_pids=\"$_dt_pids $_dt_pid\"\n" +
