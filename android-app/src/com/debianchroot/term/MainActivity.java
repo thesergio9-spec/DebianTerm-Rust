@@ -2270,7 +2270,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         + "if [ -x \"$C/usr/bin/Xtigervnc\" ] || [ -x \"$C/usr/bin/Xvnc\" ]; then echo 'VNC=1'; fi";
                 String suBin = (mLastReport != null && mLastReport.suPath != null && !mLastReport.suPath.isEmpty())
                     ? mLastReport.suPath : ChrootManager.resolveWorkingSuPath();
-                ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, false, probeCmd, 5);
+                ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, true, probeCmd, 5);
                 boolean hasXfce = false;
                 boolean hasLxde = false;
                 boolean hasVnc = false;
@@ -4302,6 +4302,20 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         sb.append('\n');
         sb.append("Script:   ").append(s.entryScriptExists ? "OK (" + active.entryScriptPath + ")" : tr("Se creará al instalar", "Will be created on install")).append('\n');
         sb.append(tr("Montajes: ", "Mounts:   ")).append(s.activeMounts.isEmpty() ? tr("0 activos", "0 active") : s.activeMounts.size() + tr(" activos", " active"));
+        if (s.hasRoot) {
+            sb.append('\n').append(tr("Procesos: ", "Procs:    "));
+            if (s.activeProcessCount <= 0) {
+                sb.append(tr("0 activos", "0 active"));
+            } else {
+                sb.append(s.activeProcessCount).append(tr(" activos", " active"));
+                if (s.orphanProcessCount > 0) {
+                    sb.append(trf(" (⚠ %d huérfano(s))", " (⚠ %d orphan(s))", s.orphanProcessCount));
+                }
+                if (s.mountNamespaceCount > 1) {
+                    sb.append(trf(" [%d namespaces]", " [%d namespaces]", s.mountNamespaceCount));
+                }
+            }
+        }
         return sb.toString();
     }
 
@@ -4635,7 +4649,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     tr("Guardar rutas y actualizar estado", "Save paths & refresh status"),
                     tr("Abrir sesión Debian (Root)", "Open Debian session (Root)"),
                     tr("Abrir Shell Android (su)", "Open Android Shell (su)"),
-                    tr("Desmontar montajes del chroot", "Unmount chroot mounts"),
+                    tr("🧹 Limpiar procesos huérfanos", "🧹 Clean orphan processes"),
+                    tr("⏹ Detener procesos y desmontar chroot", "⏹ Stop processes & unmount chroot"),
                     trf("Regenerar script %s (con backup)", "Regenerate script %s (with backup)", fScript),
                     tr("Respaldar /root (Chroot) a .tar.gz", "Backup /root (Chroot) to .tar.gz")
                 };
@@ -4664,6 +4679,23 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                             openNewAndroidRootSession();
                         } else if (idx == 4) {
                             mBgExecutor.execute(() -> {
+                                ChrootManager.ExecResult res = ChrootManager.cleanupChrootOrphans(fChroot, fScript);
+                                int reaped = ChrootManager.parseReapedCount(res.stdout);
+                                ChrootManager.ChrootStatus fresh = ChrootManager.inspectStatus(fChroot, fScript);
+                                runOnUiThread(() -> {
+                                    mLastReport.rootStatus = fresh;
+                                    renderDashboardReport(mLastReport);
+                                    statusBox.setText(formatRootCardSummary(mLastReport));
+                                    String msg = !res.isOk()
+                                        ? tr("Aviso: ", "Warning: ") + res.stderr
+                                        : (reaped > 0
+                                            ? trf("Limpiados %d proceso(s) huérfano(s).", "Cleaned %d orphan process(es).", reaped)
+                                            : tr("Sin procesos huérfanos que limpiar.", "No orphan processes to clean."));
+                                    Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
+                                });
+                            });
+                        } else if (idx == 5) {
+                            mBgExecutor.execute(() -> {
                                 ChrootManager.ExecResult res = ChrootManager.unmountChroot(fChroot, fScript);
                                 ChrootManager.ChrootStatus fresh = ChrootManager.inspectStatus(fChroot, fScript);
                                 runOnUiThread(() -> {
@@ -4671,11 +4703,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                     renderDashboardReport(mLastReport);
                                     statusBox.setText(formatRootCardSummary(mLastReport));
                                     Toast.makeText(MainActivity.this,
-                                        res.isOk() ? tr("Chroot desmontado", "Chroot unmounted") : tr("Aviso: ", "Warning: ") + res.stderr,
+                                        res.isOk() ? tr("Chroot detenido y desmontado", "Chroot stopped & unmounted") : tr("Aviso: ", "Warning: ") + res.stderr,
                                         Toast.LENGTH_SHORT).show();
                                 });
                             });
-                        } else if (idx == 5) {
+                        } else if (idx == 6) {
                             mBgExecutor.execute(() -> {
                                 ChrootManager.ExecResult res = ChrootManager.installEntryScript(fChroot, fScript, true);
                                 ChrootManager.ChrootStatus fresh = ChrootManager.inspectStatus(fChroot, fScript);
@@ -4688,7 +4720,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                                         Toast.LENGTH_LONG).show();
                                 });
                             });
-                        } else if (idx == 6) {
+                        } else if (idx == 7) {
                             dialog.dismiss();
                             runRootHomeBackupTask(fChroot);
                         }
@@ -4969,6 +5001,25 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (mLastReport.hasRoot && spec.isImageContainer() && st.exists) {
             labels.add(trf("📐 Ampliar imagen .img (%s)", "📐 Expand .img image (%s)", RootContainerManager.formatSizeMb(spec.imageSizeMb)));
             actions.add(() -> showResizeContainerDialog(spec, onRefresh));
+        }
+
+        if (mLastReport.hasRoot && st.exists) {
+            labels.add(tr("🧹 Limpiar procesos huérfanos", "🧹 Clean orphan processes"));
+            actions.add(() -> runContainerOpWithProgress(
+                trf("Limpiando huérfanos en '%s'...", "Cleaning orphans in '%s'...", spec.name),
+                () -> RootContainerManager.cleanupContainerOrphans(spec),
+                res -> {
+                    int reaped = ChrootManager.parseReapedCount(res.stdout);
+                    String msg = !res.isOk()
+                        ? "Error: " + (res.stderr.isEmpty() ? res.stdout : res.stderr)
+                        : (reaped > 0
+                            ? trf("Limpiados %d proceso(s) huérfano(s).", "Cleaned %d orphan process(es).", reaped)
+                            : tr("Sin procesos huérfanos que limpiar.", "No orphan processes to clean."));
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                    runRequirementsCheckAsync(false, true);
+                    if (onRefresh != null) onRefresh.run();
+                }
+            ));
         }
 
         if (mLastReport.hasRoot && (st.rootfsMounted || st.activeMountsCount > 0)) {

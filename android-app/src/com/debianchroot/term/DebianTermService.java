@@ -201,8 +201,19 @@ public final class DebianTermService extends Service {
     public void onDestroy() {
         mBootExecutor.shutdownNow();
         releaseWakeLock();
-        for (TerminalSession s : new ArrayList<>(mSessions)) {
+        List<TerminalSession> closing = new ArrayList<>(mSessions);
+        List<Integer> rootPids = new ArrayList<>();
+        for (TerminalSession s : closing) {
+            SessionKind k = mSessionKinds.get(s);
+            boolean wasRoot = Boolean.TRUE.equals(mSessionIsRoot.get(s));
+            int pid = s.getPid();
             s.finishGracefully(500L);
+            if (isRootBackedSession(k, wasRoot) && pid > 1 && (s.wasSignalPermissionDenied() || s.isRunning())) {
+                rootPids.add(pid);
+            }
+        }
+        if (!rootPids.isEmpty()) {
+            ChrootManager.terminateRootSessionPidsAsync(rootPids, 500L);
         }
         mSessions.clear();
         mSessionNames.clear();
@@ -378,8 +389,11 @@ public final class DebianTermService extends Service {
             "  exec /system/bin/sh; " +
             "fi";
 
-        String shCmd = "exec " + ChrootManager.shellQuote(suBin) + " -c " + ChrootManager.shellQuote(rootCmd);
-        return createRawSession("/system/bin/sh", shCmd, allocateSessionName(labelPrefix), SessionKind.DEBIAN_ROOT, client);
+        String shCmd = ChrootManager.buildSuShellCommand(suBin, true, rootCmd);
+        return markRoot(
+            createRawSession("/system/bin/sh", shCmd, allocateSessionName(labelPrefix), SessionKind.DEBIAN_ROOT, client),
+            true
+        );
     }
 
     public TerminalSession createProotDebianSession(TerminalSessionClient client) {
@@ -451,7 +465,7 @@ public final class DebianTermService extends Service {
         if (isRootMode) {
             String suBin = ChrootManager.resolveWorkingSuPath();
             String rootCmd = ChrootManager.buildRootExecCommand(chrootPath, scriptPath, innerDebianCmd);
-            String shCmd = "exec " + ChrootManager.shellQuote(suBin) + " -c " + ChrootManager.shellQuote(rootCmd);
+            String shCmd = ChrootManager.buildSuShellCommand(suBin, true, rootCmd);
             return markRoot(createRawSession("/system/bin/sh", shCmd, name, kind, client), isRootMode);
         } else {
             java.io.File rootfs = (chrootPath != null && !chrootPath.trim().isEmpty())
@@ -540,7 +554,7 @@ public final class DebianTermService extends Service {
                 + envPrep.toString()
                 + x11ServerCmd + "\n"
                 + ChrootManager.buildRootExecCommand(chrootPath, scriptPath, x11ClientCmd);
-            String shCmd = "exec " + ChrootManager.shellQuote(suBin) + " -c " + ChrootManager.shellQuote(rootCmd);
+            String shCmd = ChrootManager.buildSuShellCommand(suBin, true, rootCmd);
             return markRoot(createRawSession("/system/bin/sh", shCmd, label, SessionKind.DESKTOP_X11, client), isRootMode);
         } else {
             java.io.File rootfs = (chrootPath != null && !chrootPath.trim().isEmpty())
@@ -606,9 +620,9 @@ public final class DebianTermService extends Service {
 
         if (isRootMode) {
             String suBin = ChrootManager.resolveWorkingSuPath();
-            String qSu = ChrootManager.shellQuote(suBin);
+            boolean useMm = ChrootManager.isMountMasterSupported();
             String runRootCmd = ChrootManager.buildRootExecCommand(chrootPath, scriptPath, upgradeCmd);
-            String runHostCmd = qSu + " -c " + ChrootManager.shellQuote(runRootCmd);
+            String runHostCmd = ChrootManager.buildSuShellCommand(suBin, useMm, runRootCmd, false);
 
             String qScript = ChrootManager.shellQuote(scriptPath);
             String qChroot = ChrootManager.shellQuote(chrootPath);
@@ -616,7 +630,7 @@ public final class DebianTermService extends Service {
                 "if [ -x " + qScript + " ]; then exec " + qScript + "; " +
                 "elif [ -x " + qChroot + "/bin/bash ]; then exec chroot " + qChroot + " /bin/bash -l; " +
                 "else exec /system/bin/sh; fi";
-            String interactiveHostCmd = qSu + " -c " + ChrootManager.shellQuote(interactiveRootCmd);
+            String interactiveHostCmd = ChrootManager.buildSuShellCommand(suBin, useMm, interactiveRootCmd, false);
 
             String wrapper = DebianUpgradeManager.buildHostUpgradeWrapperCommand(
                 runHostCmd, interactiveHostCmd, autoDeleteBackupPath, true, suBin);
@@ -657,8 +671,11 @@ public final class DebianTermService extends Service {
 
     public TerminalSession createAndroidRootSession(TerminalSessionClient client) {
         String suBin = ChrootManager.resolveWorkingSuPath();
-        String shCmd = "exec " + ChrootManager.shellQuote(suBin);
-        return createRawSession("/system/bin/sh", shCmd, allocateSessionName("Android root #"), SessionKind.ANDROID_ROOT, client);
+        String shCmd = ChrootManager.buildSuShellCommand(suBin, true, null);
+        return markRoot(
+            createRawSession("/system/bin/sh", shCmd, allocateSessionName("Android root #"), SessionKind.ANDROID_ROOT, client),
+            true
+        );
     }
 
     public TerminalSession createAndroidShellSession(TerminalSessionClient client) {
@@ -722,11 +739,40 @@ public final class DebianTermService extends Service {
         removeSessionInternal(session, false);
     }
 
+    private static boolean isRootBackedSession(SessionKind kind, boolean wasRoot) {
+        return wasRoot || kind == SessionKind.DEBIAN_ROOT || kind == SessionKind.ANDROID_ROOT;
+    }
+
     private void removeSessionInternal(TerminalSession session, boolean stopDesktopProcesses) {
         if (session == null) return;
         SessionKind kind = mSessionKinds.get(session);
         boolean wasRoot = Boolean.TRUE.equals(mSessionIsRoot.get(session));
+        int pid = session.getPid();
         session.finishGracefully(GRACEFUL_EXIT_TIMEOUT_MS);
+        if (isRootBackedSession(kind, wasRoot) && pid > 1) {
+            if (session.wasSignalPermissionDenied()) {
+                ChrootManager.terminateRootSessionPidsAsync(java.util.Collections.singletonList(pid), GRACEFUL_EXIT_TIMEOUT_MS);
+            } else {
+                final TerminalSession targetSession = session;
+                final int targetPid = pid;
+                Thread fallback = new Thread(() -> {
+                    try {
+                        Thread.sleep(250L);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    if (targetSession.isRunning()) {
+                        ChrootManager.terminateRootSessionPidsAsync(
+                            java.util.Collections.singletonList(targetPid),
+                            GRACEFUL_EXIT_TIMEOUT_MS
+                        );
+                    }
+                }, "DebianTerm-RootCloseCheck[pid=" + pid + "]");
+                fallback.setDaemon(true);
+                fallback.start();
+            }
+        }
         mSessions.remove(session);
         mSessionNames.remove(session);
         mSessionKinds.remove(session);
@@ -759,7 +805,7 @@ public final class DebianTermService extends Service {
                 isX11 ? DesktopManager.X11_DISPLAY : DesktopManager.VNC_DISPLAY, true);
             if (isRootMode) {
                 try {
-                    ChrootManager.execSu(cmd, 8);
+                    ChrootManager.execSu(cmd, 8, true);
                 } catch (Throwable ignored) {
                 }
             }
@@ -792,18 +838,25 @@ public final class DebianTermService extends Service {
 
     public void stopAllSessionsAndSelf() {
         final List<TerminalSession> toClose = new ArrayList<>(mSessions);
+        final List<TerminalSession> rootSessions = new ArrayList<>();
+        final List<Integer> rootSessionPids = new ArrayList<>();
         boolean hadX11 = false;
         boolean hadVnc = false;
         boolean x11Root = false;
         boolean vncRoot = false;
         for (TerminalSession s : toClose) {
             SessionKind k = mSessionKinds.get(s);
+            boolean isRoot = Boolean.TRUE.equals(mSessionIsRoot.get(s));
+            if (isRootBackedSession(k, isRoot) && s.getPid() > 1) {
+                rootSessions.add(s);
+                rootSessionPids.add(s.getPid());
+            }
             if (k == SessionKind.DESKTOP_X11) {
                 hadX11 = true;
-                x11Root = Boolean.TRUE.equals(mSessionIsRoot.get(s));
+                x11Root = isRoot;
             } else if (k == SessionKind.DESKTOP_VNC) {
                 hadVnc = true;
-                vncRoot = Boolean.TRUE.equals(mSessionIsRoot.get(s));
+                vncRoot = isRoot;
             }
         }
         mSessions.clear();
@@ -815,8 +868,17 @@ public final class DebianTermService extends Service {
         releaseWakeLock();
         notifyWakeLockChanged();
 
-        for (TerminalSession s : toClose) {
+        final List<Integer> immediateRootPids = new ArrayList<>();
+        for (int i = 0; i < toClose.size(); i++) {
+            TerminalSession s = toClose.get(i);
             s.finishGracefully(GRACEFUL_EXIT_TIMEOUT_MS);
+            int rIdx = rootSessions.indexOf(s);
+            if (rIdx >= 0 && s.wasSignalPermissionDenied()) {
+                immediateRootPids.add(rootSessionPids.get(rIdx));
+            }
+        }
+        if (!immediateRootPids.isEmpty()) {
+            ChrootManager.terminateRootSessionPidsAsync(immediateRootPids, GRACEFUL_EXIT_TIMEOUT_MS);
         }
 
         if (toClose.isEmpty()) {
@@ -832,7 +894,9 @@ public final class DebianTermService extends Service {
         }
 
         Thread waiter = new Thread(() -> {
-            long deadline = System.currentTimeMillis() + GRACEFUL_EXIT_TIMEOUT_MS + 250L;
+            long startMs = System.currentTimeMillis();
+            long deadline = startMs + GRACEFUL_EXIT_TIMEOUT_MS + 500L;
+            boolean rootFallbackTriggered = !immediateRootPids.isEmpty();
             while (System.currentTimeMillis() < deadline) {
                 boolean anyAlive = false;
                 for (TerminalSession s : toClose) {
@@ -843,6 +907,18 @@ public final class DebianTermService extends Service {
                 }
                 if (!anyAlive) {
                     break;
+                }
+                if (!rootFallbackTriggered && (System.currentTimeMillis() - startMs) >= 250L) {
+                    rootFallbackTriggered = true;
+                    List<Integer> stillRootPids = new ArrayList<>();
+                    for (int i = 0; i < rootSessions.size(); i++) {
+                        if (rootSessions.get(i).isRunning()) {
+                            stillRootPids.add(rootSessionPids.get(i));
+                        }
+                    }
+                    if (!stillRootPids.isEmpty()) {
+                        ChrootManager.terminateRootSessionPidsAsync(stillRootPids, GRACEFUL_EXIT_TIMEOUT_MS);
+                    }
                 }
                 try {
                     Thread.sleep(50L);

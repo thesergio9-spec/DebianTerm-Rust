@@ -235,7 +235,7 @@ public final class DebianUpgradeManager {
             "  fi; " +
             "fi";
 
-        ChrootManager.ExecResult res = ChrootManager.execSu(probe, 7, false);
+        ChrootManager.ExecResult res = ChrootManager.execSu(probe, 7, true);
         StringBuilder osRel = new StringBuilder();
         String debVer = "";
         for (String raw : res.stdout.split("\\r?\\n")) {

@@ -117,7 +117,7 @@ public final class DesktopManager {
                 String suBin = (req.suPath != null && !req.suPath.isEmpty())
                     ? req.suPath
                     : ChrootManager.resolveWorkingSuPath();
-                ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, false, probeCmd, 5);
+                ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, true, probeCmd, 5);
                 for (String line : res.stdout.split("\\r?\\n")) {
                     String t = line.trim();
                     if ("XFCE=1".equals(t)) hasXfce = true;

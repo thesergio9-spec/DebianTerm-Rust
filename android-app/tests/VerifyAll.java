@@ -177,7 +177,8 @@ public final class VerifyAll {
         testRustHybridNativeCoreContract();
         testProotSpaceManagerAndUnifiedSpacesContract();
         testBilingualLocalizationContract();
-        System.out.println("ALL 39 VERIFICATION TESTS PASSED.");
+        testChrootLifecycleHardeningAndOrphanReaping();
+        System.out.println("ALL 40 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -1491,8 +1492,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"20\"") && manifest.contains("android:versionName=\"2.5.7\""),
-            "AndroidManifest must bump versionCode=20 / versionName=2.5.7");
+        check(manifest.contains("android:versionCode=\"23\"") && manifest.contains("android:versionName=\"2.5.10\""),
+            "AndroidManifest must bump versionCode=23 / versionName=2.5.10");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3202,6 +3203,211 @@ public final class VerifyAll {
         }
 
         System.out.println("[PASS] Test 39: Bilingual Spanish/English i18n engine, Android XML resources parity & EN POSIX scripts");
+    }
+
+    private static long getProcessPidCompat(Process p) throws Exception {
+        try {
+            Method pidMethod = Process.class.getMethod("pid");
+            return ((Number) pidMethod.invoke(p)).longValue();
+        } catch (NoSuchMethodException ignored) {
+            java.lang.reflect.Field f = p.getClass().getDeclaredField("pid");
+            f.setAccessible(true);
+            return ((Number) f.get(p)).longValue();
+        }
+    }
+
+    private static void testChrootLifecycleHardeningAndOrphanReaping() throws Exception {
+        // 1. Mount-master su command builder & API contracts
+        check("exec '/system/bin/su' -mm -c 'id'".equals(
+            ChrootManager.buildSuShellCommand("/system/bin/su", true, "id", true)),
+            "buildSuShellCommand with -mm and exec failed");
+        check("'/system/bin/su' -c 'id'".equals(
+            ChrootManager.buildSuShellCommand("/system/bin/su", false, "id", false)),
+            "buildSuShellCommand without -mm/exec failed");
+        check("exec '/system/bin/su' -mm".equals(
+            ChrootManager.buildSuShellCommand("/system/bin/su", true, null, true)),
+            "buildSuShellCommand interactive root shell failed");
+
+        Method permDenied = TerminalSession.class.getMethod("wasSignalPermissionDenied");
+        check(Modifier.isPublic(permDenied.getModifiers()) && permDenied.getReturnType() == boolean.class,
+            "TerminalSession.wasSignalPermissionDenied must be public boolean");
+
+        // 2. ChrootStatus parsing of PROCS / ORPHANS / MNT_NS and parseReapedCount
+        ChrootManager.ChrootStatus parsed = new ChrootManager.ChrootStatus();
+        String mockInspectOut =
+            "__DT_ROOT_OK__\nSU_VER=3.4.2:KSU\nROOTFS=1\nPRETTY=Debian 13\nSCRIPT=1\n" +
+            "MOUNT=/data/local/debian/proc\nPROCS=7\nORPHANS=3\nMNT_NS=2\n";
+        check(ChrootManager.parseUnifiedInspectOutput(mockInspectOut, "/system/bin/su", parsed),
+            "parseUnifiedInspectOutput must succeed on extended status output");
+        check(parsed.activeProcessCount == 7 && parsed.orphanProcessCount == 3 && parsed.mountNamespaceCount == 2,
+            "Parsed process/orphan/namespace metrics mismatch: "
+                + parsed.activeProcessCount + "/" + parsed.orphanProcessCount + "/" + parsed.mountNamespaceCount);
+        ChrootManager.ChrootStatus copied = parsed.copy();
+        check(copied.activeProcessCount == 7 && copied.orphanProcessCount == 3 && copied.mountNamespaceCount == 2,
+            "ChrootStatus.copy() must preserve process/orphan/namespace counts");
+        check(ChrootManager.parseReapedCount("foo\nREAPED=4\nbar\n") == 4, "parseReapedCount mismatch");
+        check(ChrootManager.parseReapedCount("") == 0, "parseReapedCount empty mismatch");
+
+        // 3. Hardened script structure & sh -n validation
+        String entry = ChrootManager.generateEntryScript("/data/local/debian");
+        check(!entry.contains("/proc/1/mountinfo"),
+            "Entry script is_mounted() must check current namespace /proc/mounts only, never /proc/1/mountinfo");
+        check(!entry.contains("rm -rf \"$SESSION_DIR\""),
+            "Entry script stop|umount must use clear_session_files, never rm -rf $SESSION_DIR");
+        check(entry.contains("clear_session_files") && entry.contains("cleanup_session_procs")
+            && entry.contains("stop_all_chroot_procs") && entry.contains("DEBIANTERM_SESSION_ID")
+            && entry.contains("DEBIANTERM_KEEP_ALIVE") && entry.contains("trap '' HUP INT TERM")
+            && entry.contains("cleanup)") && entry.contains("procs)"),
+            "Entry script missing hardened lifecycle helpers or subcommands");
+        String cleanupCmd = ChrootManager.buildCleanupOrphansCommand("/data/local/debian", "/data/local/bin/debian");
+        shSyntaxCheck("cleanup-orphans-cmd", cleanupCmd);
+        String termCmd = ChrootManager.buildTerminateRootPidsCommand(Arrays.asList(999991, 999992), 1200L);
+        shSyntaxCheck("terminate-root-pids-cmd", termCmd);
+
+        // 4. Real subprocess test for buildTerminateRootPidsCommand (parent trap + descendant tree)
+        Path sandbox = Files.createTempDirectory("dt-lifecycle-test");
+        try {
+            Path trapMarker = sandbox.resolve("trap-ran");
+            Path childPidFile = sandbox.resolve("child.pid");
+            Process parentProc = new ProcessBuilder(
+                "sh", "-c",
+                "trap 'echo TRAPPED > " + ChrootManager.shellQuote(trapMarker.toString()) + "; exit 0' HUP TERM; " +
+                "sleep 120 & echo $! > " + ChrootManager.shellQuote(childPidFile.toString()) + "; wait $!"
+            ).start();
+            long parentPid = getProcessPidCompat(parentProc);
+            long deadline = System.currentTimeMillis() + 2000L;
+            while (System.currentTimeMillis() < deadline && !Files.exists(childPidFile)) {
+                Thread.sleep(25L);
+            }
+            check(Files.exists(childPidFile), "Child PID file was not written");
+            int childPid = Integer.parseInt(new String(Files.readAllBytes(childPidFile), StandardCharsets.UTF_8).trim());
+            try {
+                runSnippet(ChrootManager.buildTerminateRootPidsCommand(
+                    Collections.singletonList((int) parentPid), 1500L));
+                check(waitDead(parentProc, 2500L), "Terminate command must stop parent process");
+                Process checkChild = new ProcessBuilder("sh", "-c", "kill -0 " + childPid + " 2>/dev/null").start();
+                check(checkChild.waitFor() != 0, "Terminate command must also stop descendant child process");
+                check(Files.exists(trapMarker), "Parent trap must execute cleanly before exit");
+            } finally {
+                parentProc.destroyForcibly();
+                new ProcessBuilder("sh", "-c", "kill -9 " + childPid + " 2>/dev/null || true").start().waitFor();
+            }
+
+            // 5. Real subprocess test for PID-reuse-safe count_live_sessions, clear_session_files,
+            //    cleanup_session_procs, cleanup_orphans (with child tree + keepalive preservation)
+            Path fakeChroot = Files.createDirectories(sandbox.resolve("fake-chroot"));
+            Path sessDir = Files.createDirectories(sandbox.resolve("sessions"));
+            Path siblingDir = Files.createDirectories(sessDir.resolve("dt_other_container"));
+            Path siblingMarker = siblingDir.resolve("424242");
+            Files.write(siblingMarker, "12345\n".getBytes(StandardCharsets.UTF_8));
+
+            ProcessBuilder pbLiveOwner = new ProcessBuilder("sleep", "120");
+            Process liveOwner = pbLiveOwner.start();
+            long liveOwnerPid = getProcessPidCompat(liveOwner);
+            String liveOwnerStat = new String(
+                Files.readAllBytes(Paths.get("/proc/" + liveOwnerPid + "/stat")), StandardCharsets.UTF_8);
+            String[] liveStatFields = liveOwnerStat.substring(liveOwnerStat.lastIndexOf(')') + 2).trim().split("\\s+");
+            String liveOwnerStart = liveStatFields[19];
+
+            ProcessBuilder pbClosing = new ProcessBuilder("sleep", "120");
+            pbClosing.environment().put("DEBIANTERM_SESSION_ID", "dt_closing_1");
+            Process procClosing = pbClosing.start();
+            long closingPid = getProcessPidCompat(procClosing);
+
+            ProcessBuilder pbOtherLive = new ProcessBuilder("sleep", "120");
+            pbOtherLive.environment().put("DEBIANTERM_SESSION_ID", "dt_" + liveOwnerPid + "_" + liveOwnerStart);
+            Process procOtherLive = pbOtherLive.start();
+            long otherLivePid = getProcessPidCompat(procOtherLive);
+
+            ProcessBuilder pbDeadParent = new ProcessBuilder(
+                "sh", "-c", "sleep 120 & echo $! > " + ChrootManager.shellQuote(sandbox.resolve("grand.pid").toString()) + "; wait $!"
+            );
+            pbDeadParent.environment().put("DEBIANTERM_SESSION_ID", "dt_999999_1");
+            Process procDeadParent = pbDeadParent.start();
+            long deadParentPid = getProcessPidCompat(procDeadParent);
+
+            ProcessBuilder pbKeepAlive = new ProcessBuilder("sleep", "120");
+            pbKeepAlive.environment().put("DEBIANTERM_SESSION_ID", "dt_999999_1");
+            pbKeepAlive.environment().put("DEBIANTERM_KEEP_ALIVE", "1");
+            Process procKeepAlive = pbKeepAlive.start();
+            long keepAlivePid = getProcessPidCompat(procKeepAlive);
+
+            long gDeadline = System.currentTimeMillis() + 2000L;
+            while (System.currentTimeMillis() < gDeadline && !Files.exists(sandbox.resolve("grand.pid"))) {
+                Thread.sleep(25L);
+            }
+            int grandPid = Integer.parseInt(new String(Files.readAllBytes(sandbox.resolve("grand.pid")), StandardCharsets.UTF_8).trim());
+
+            try {
+                // Verify start-time extraction & PID-reuse guard, plus session/orphan reapers using real /proc
+                String harness =
+                    "CHROOT=" + ChrootManager.shellQuote(fakeChroot.toString()) + "\n" +
+                    "CHROOT_REAL=\"$CHROOT\"\n" +
+                    "SESSION_DIR=" + ChrootManager.shellQuote(sessDir.toString()) + "\n" +
+                    "SESSION_ID='dt_closing_1'\n" +
+                    "LAST_REAPED_COUNT=0\n" +
+                    ChrootManager.buildChrootProcessHelpersSnippet() + "\n" +
+                    // Override ONLY _dt_is_chroot_proc & mounts check in sandbox so our 5 test PIDs act as chroot procs
+                    "_dt_is_chroot_proc() {\n" +
+                    "  _tid=${1#/proc/}\n" +
+                    "  case \"$_tid\" in " +
+                    closingPid + "|" + otherLivePid + "|" + deadParentPid + "|" + grandPid + "|" + keepAlivePid +
+                    ") return 0 ;; esac\n" +
+                    "  return 1\n" +
+                    "}\n" +
+                    // Write one valid live session marker + one PID-reused stale marker (wrong starttime)
+                    "_live_st=$(_dt_proc_start " + liveOwnerPid + ")\n" +
+                    "printf '%s\\n' \"$_live_st\" > \"$SESSION_DIR/" + liveOwnerPid + "\"\n" +
+                    "printf '999999999\\n' > \"$SESSION_DIR/" + keepAlivePid + "\"\n" +
+                    // Patch procOtherLive's expected session marker? Actually keepAlivePid marker is stale -> pruned!
+                    "echo \"LIVE_SESSIONS=$(count_live_sessions)\"\n" +
+                    "cleanup_session_procs\n" +
+                    "echo \"AFTER_SESSION_CLOSING=$(kill -0 " + closingPid + " 2>/dev/null && echo ALIVE || echo DEAD)\"\n" +
+                    "echo \"AFTER_SESSION_OTHER=$(kill -0 " + otherLivePid + " 2>/dev/null && echo ALIVE || echo DEAD)\"\n" +
+                    // Override mounts grep so test PIDs aren't treated as broken host namespaces during orphan tag test
+                    "grep() {\n" +
+                    "  for _a in \"$@\"; do case \"$_a\" in */mounts) return 0 ;; esac; done\n" +
+                    "  command grep \"$@\"\n" +
+                    "}\n" +
+                    "cleanup_orphans\n" +
+                    "echo \"ORPHAN_REAPED=$LAST_REAPED_COUNT\"\n" +
+                    "echo \"OTHER_LIVE_AFTER_ORPHAN=$(kill -0 " + otherLivePid + " 2>/dev/null && echo ALIVE || echo DEAD)\"\n" +
+                    "echo \"DEAD_PARENT=$(kill -0 " + deadParentPid + " 2>/dev/null && echo ALIVE || echo DEAD)\"\n" +
+                    "echo \"DEAD_CHILD=$(kill -0 " + grandPid + " 2>/dev/null && echo ALIVE || echo DEAD)\"\n" +
+                    "echo \"KEEPALIVE=$(kill -0 " + keepAlivePid + " 2>/dev/null && echo ALIVE || echo DEAD)\"\n" +
+                    "clear_session_files\n" +
+                    "echo \"SIBLING_PRESERVED=$([ -f " + ChrootManager.shellQuote(siblingMarker.toString()) + " ] && echo YES || echo NO)\"\n";
+
+                Path hScript = sandbox.resolve("reaper-harness.sh");
+                Files.write(hScript, harness.getBytes(StandardCharsets.UTF_8));
+                Process syn = new ProcessBuilder("sh", "-n", hScript.toString()).start();
+                check(syn.waitFor() == 0, "Reaper harness sh -n failed");
+
+                Process run = new ProcessBuilder("sh", hScript.toString()).redirectErrorStream(true).start();
+                String out = readAllUtf8(run.getInputStream());
+                check(run.waitFor() == 0, "Reaper harness execution failed:\n" + out);
+
+                check(out.contains("LIVE_SESSIONS=1"), "PID-reuse guard must count only valid live session, got:\n" + out);
+                check(out.contains("AFTER_SESSION_CLOSING=DEAD"), "cleanup_session_procs must reap closing session proc, got:\n" + out);
+                check(out.contains("AFTER_SESSION_OTHER=ALIVE"), "cleanup_session_procs must NOT touch other live session proc, got:\n" + out);
+                check(out.contains("OTHER_LIVE_AFTER_ORPHAN=ALIVE"), "cleanup_orphans must NOT touch active live session proc, got:\n" + out);
+                check(out.contains("DEAD_PARENT=DEAD"), "cleanup_orphans must reap dead-session tagged orphan, got:\n" + out);
+                check(out.contains("DEAD_CHILD=DEAD"), "cleanup_orphans must reap descendant child of dead-session orphan, got:\n" + out);
+                check(out.contains("KEEPALIVE=ALIVE"), "cleanup_orphans must preserve DEBIANTERM_KEEP_ALIVE=1 daemon, got:\n" + out);
+                check(out.contains("SIBLING_PRESERVED=YES"), "clear_session_files must NOT delete sibling container session dirs, got:\n" + out);
+            } finally {
+                liveOwner.destroyForcibly();
+                procClosing.destroyForcibly();
+                procOtherLive.destroyForcibly();
+                procDeadParent.destroyForcibly();
+                procKeepAlive.destroyForcibly();
+                new ProcessBuilder("sh", "-c", "kill -9 " + grandPid + " 2>/dev/null || true").start().waitFor();
+            }
+        } finally {
+            deleteTreeQuietly(sandbox.toFile());
+        }
+
+        System.out.println("[PASS] Test 40: Chroot lifecycle hardening (-mm, PID-reuse markers, root tree termination, session/orphan reaping & keepalive)");
     }
 
     private static String fetchText(String urlStr) throws Exception {

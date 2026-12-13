@@ -167,7 +167,7 @@ public final class ChrootInstaller {
             // If old mounts exist at target, unmount safely before unpacking.
             ChrootManager.unmountChroot(chrootPath, scriptPath);
             ChrootManager.ExecResult mkdirRes = ChrootManager.execWithBinary(
-                suBin, false, "mkdir -p " + qChroot + " && chmod 755 " + qChroot, 10);
+                suBin, true, "mkdir -p " + qChroot + " && chmod 755 " + qChroot, 10);
             if (!mkdirRes.isOk()) {
                 return new InstallResult(false, AppI18n.tr("Error creando directorio chroot: ", "Error creating chroot directory: ") + mkdirRes.stderr);
             }
@@ -184,7 +184,7 @@ public final class ChrootInstaller {
 
             listener.onProgress(90, AppI18n.tr("Aplicando configuración Android/Debian...", "Applying Android/Debian configuration..."));
             String postCmd = buildPostInstallCommand(chrootPath, null);
-            ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, false, postCmd, 20);
+            ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, true, postCmd, 20);
             if (!postRes.isOk()) {
                 return new InstallResult(false, AppI18n.tr("Error en configuración post-instalación: ", "Post-install configuration error: ") + postRes.stderr);
             }
@@ -277,7 +277,7 @@ public final class ChrootInstaller {
                     spec.imagePath, spec.imageSizeMb
                 ));
                 ChrootManager.ExecResult imgRes = ChrootManager.execWithBinary(
-                    suBin, false, RootContainerManager.buildCreateExt4ImageCommand(spec), 60);
+                    suBin, true, RootContainerManager.buildCreateExt4ImageCommand(spec), 60);
                 if (!imgRes.isOk()) {
                     return new InstallResult(false, AppI18n.tr("Error creando/montando imagen .img: ", "Error creating/mounting .img image: ")
                         + (imgRes.stderr.isEmpty() ? imgRes.stdout : imgRes.stderr));
@@ -290,10 +290,10 @@ public final class ChrootInstaller {
                 ));
             } else {
                 listener.onProgress(64, AppI18n.trf("Preparando directorio %s...", "Preparing directory %s...", spec.rootfsPath));
-                ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 20);
+                ChrootManager.execWithBinary(suBin, true, RootContainerManager.buildUnmountContainerCommand(spec), 20);
                 String qChroot = ChrootManager.shellQuote(spec.rootfsPath);
                 ChrootManager.ExecResult mkdirRes = ChrootManager.execWithBinary(
-                    suBin, false, "mkdir -p " + qChroot + " && chmod 755 " + qChroot, 10);
+                    suBin, true, "mkdir -p " + qChroot + " && chmod 755 " + qChroot, 10);
                 if (!mkdirRes.isOk()) {
                     return new InstallResult(false, AppI18n.tr("Error creando directorio del contenedor: ", "Error creating container directory: ") + mkdirRes.stderr);
                 }
@@ -307,7 +307,7 @@ public final class ChrootInstaller {
 
             listener.onProgress(90, AppI18n.tr("Aplicando configuración del contenedor...", "Applying container configuration..."));
             String postCmd = buildPostInstallCommand(spec.rootfsPath, spec.id);
-            ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, false, postCmd, 20);
+            ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, true, postCmd, 20);
             if (!postRes.isOk()) {
                 return new InstallResult(false, AppI18n.tr("Error en configuración post-instalación: ", "Post-install configuration error: ") + postRes.stderr);
             }
@@ -326,7 +326,7 @@ public final class ChrootInstaller {
 
             if (imageMountedForInstall) {
                 listener.onProgress(98, AppI18n.tr("Sincronizando y desmontando imagen .img...", "Syncing and unmounting .img image..."));
-                ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 25);
+                ChrootManager.execWithBinary(suBin, true, RootContainerManager.buildUnmountContainerCommand(spec), 25);
                 imageMountedForInstall = false;
                 listener.onLog(AppI18n.tr("Imagen .img sincronizada y desmontada limpiamente.", ".img image synced and unmounted cleanly."));
             }
@@ -343,9 +343,9 @@ public final class ChrootInstaller {
             return new InstallResult(false, msg);
         } finally {
             if (imageMountedForInstall && suBin != null) {
-                ChrootManager.execWithBinary(suBin, false, RootContainerManager.buildUnmountContainerCommand(spec), 20);
+                ChrootManager.execWithBinary(suBin, true, RootContainerManager.buildUnmountContainerCommand(spec), 20);
                 if (!installSucceeded && spec.isImageContainer() && RootContainerManager.isSafeManagedPath(spec.imagePath)) {
-                    ChrootManager.execWithBinary(suBin, false, "rm -f " + ChrootManager.shellQuote(spec.imagePath), 10);
+                    ChrootManager.execWithBinary(suBin, true, "rm -f " + ChrootManager.shellQuote(spec.imagePath), 10);
                 }
             }
             ChrootManager.invalidateStatusCache();
@@ -563,6 +563,9 @@ public final class ChrootInstaller {
         String qChroot = ChrootManager.shellQuote(chrootPath);
         List<String> cmd = new ArrayList<>();
         cmd.add(suBin);
+        if (ChrootManager.isMountMasterSupported()) {
+            cmd.add("-mm");
+        }
         cmd.add("-c");
         cmd.add("tar -xf - -C " + qChroot);
 

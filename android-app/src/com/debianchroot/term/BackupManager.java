@@ -553,7 +553,7 @@ public final class BackupManager {
             "|| tar -czf " + qOut + " -C " + qRootHome + " .) && " +
             "chmod 644 " + qOut;
 
-        ChrootManager.ExecResult res = ChrootManager.execSu(cmd, 600, false);
+        ChrootManager.ExecResult res = ChrootManager.execSu(cmd, 600, true);
         if (!res.isOk()) {
             return new BackupResult(false, outputArchive, 0L, 0L,
                 AppI18n.trf("Fallo respaldando %s: %s", "Failed backing up %s: %s", rootHome, res.stderr));

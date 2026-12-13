@@ -37,6 +37,7 @@ public final class ChrootManager {
     private static final Object sSuCacheLock = new Object();
     private static volatile String sCachedWorkingSuPath = null;
     private static volatile String sCachedSuVersion = "";
+    private static volatile Boolean sCachedMountMasterSupported = null;
     private static volatile ChrootStatus sCachedStatus = null;
     private static volatile String sCachedStatusKey = null;
     private static volatile long sCachedStatusAtMs = 0L;
@@ -74,6 +75,9 @@ public final class ChrootManager {
         public String phantomDeviceConfigMax = "";
         public String phantomActivityConstants = "";
         public boolean phantomProbed;
+        public int activeProcessCount;
+        public int orphanProcessCount;
+        public int mountNamespaceCount;
 
         public ChrootStatus copy() {
             ChrootStatus c = new ChrootStatus();
@@ -93,6 +97,9 @@ public final class ChrootManager {
             c.phantomDeviceConfigMax = this.phantomDeviceConfigMax;
             c.phantomActivityConstants = this.phantomActivityConstants;
             c.phantomProbed = this.phantomProbed;
+            c.activeProcessCount = this.activeProcessCount;
+            c.orphanProcessCount = this.orphanProcessCount;
+            c.mountNamespaceCount = this.mountNamespaceCount;
             return c;
         }
     }
@@ -111,10 +118,15 @@ public final class ChrootManager {
         synchronized (sSuCacheLock) {
             sCachedWorkingSuPath = null;
             sCachedSuVersion = "";
+            sCachedMountMasterSupported = null;
             sCachedStatus = null;
             sCachedStatusKey = null;
             sCachedStatusAtMs = 0L;
         }
+    }
+
+    public static boolean isMountMasterSupported() {
+        return Boolean.TRUE.equals(sCachedMountMasterSupported);
     }
 
     public static String getCachedDebianPrettyName() {
@@ -204,8 +216,48 @@ public final class ChrootManager {
     }
 
     private static boolean testSuBinary(String suBin) {
-        ExecResult res = execWithBinary(suBin, false, "id -u", 6);
-        return res.exitCode == 0 && res.stdout.trim().equals("0");
+        ExecResult mmRes = execWithBinaryRaw(suBin, true, "id -u", 6);
+        if (mmRes.exitCode == 0 && mmRes.stdout.trim().equals("0")) {
+            sCachedMountMasterSupported = Boolean.TRUE;
+            return true;
+        }
+        ExecResult res = execWithBinaryRaw(suBin, false, "id -u", 6);
+        if (res.exitCode == 0 && res.stdout.trim().equals("0")) {
+            sCachedMountMasterSupported = Boolean.FALSE;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Builds a shell invocation for {@code su} that consistently enters the global mount namespace
+     * ({@code -mm}) whenever supported by the active root manager (Magisk, KernelSU, APatch),
+     * preventing per-app mount namespace fragmentation across sessions and app restarts.
+     */
+    public static String buildSuShellCommand(String suBin, boolean preferMountMaster, String rootCmd) {
+        boolean useMm = preferMountMaster && Boolean.TRUE.equals(sCachedMountMasterSupported);
+        return buildSuShellCommand(suBin, useMm, rootCmd, true);
+    }
+
+    public static String buildSuShellCommand(
+        String suBin,
+        boolean useMountMaster,
+        String rootCmd,
+        boolean execPrefix
+    ) {
+        String safeSu = (suBin == null || suBin.trim().isEmpty()) ? "su" : suBin.trim();
+        StringBuilder sb = new StringBuilder();
+        if (execPrefix) {
+            sb.append("exec ");
+        }
+        sb.append(shellQuote(safeSu));
+        if (useMountMaster) {
+            sb.append(" -mm");
+        }
+        if (rootCmd != null) {
+            sb.append(" -c ").append(shellQuote(rootCmd));
+        }
+        return sb.toString();
     }
 
     public static ExecResult execSu(String cmd, int timeoutSec) {
@@ -217,6 +269,7 @@ public final class ChrootManager {
         ExecResult res = execWithBinary(suBin, mountMaster, cmd, timeoutSec);
         if (res.exitCode == -1 && sCachedWorkingSuPath != null) {
             sCachedWorkingSuPath = null;
+            sCachedMountMasterSupported = null;
             String retryBin = resolveWorkingSuPath();
             if (!retryBin.equals(suBin)) {
                 return execWithBinary(retryBin, mountMaster, cmd, timeoutSec);
@@ -234,7 +287,7 @@ public final class ChrootManager {
         return pb;
     }
 
-    public static ExecResult execWithBinary(String suBin, boolean mountMaster, String cmd, int timeoutSec) {
+    private static ExecResult execWithBinaryRaw(String suBin, boolean mountMaster, String cmd, int timeoutSec) {
         List<String> args = new ArrayList<>();
         args.add(suBin);
         if (mountMaster) {
@@ -243,22 +296,35 @@ public final class ChrootManager {
         args.add("-c");
         args.add(cmd);
 
-        Process process = null;
         try {
-            process = createProcessBuilder(args).start();
-            ExecResult res = waitAndCollect(process, null, timeoutSec);
-            if (mountMaster && !res.isOk()) {
-                // Fallback for su implementations where -mm returns non-zero (e.g. KernelSU / APatch)
-                return execWithBinary(suBin, false, cmd, timeoutSec);
-            }
-            return res;
+            Process process = createProcessBuilder(args).start();
+            return waitAndCollect(process, null, timeoutSec);
         } catch (IOException e) {
-            if (mountMaster) {
-                // Fallback for su implementations without -mm (e.g. KernelSU / APatch)
-                return execWithBinary(suBin, false, cmd, timeoutSec);
-            }
             return new ExecResult(-1, "", e.getMessage());
         }
+    }
+
+    public static ExecResult execWithBinary(String suBin, boolean mountMaster, String cmd, int timeoutSec) {
+        if (!mountMaster || Boolean.FALSE.equals(sCachedMountMasterSupported)) {
+            return execWithBinaryRaw(suBin, false, cmd, timeoutSec);
+        }
+        ExecResult res = execWithBinaryRaw(suBin, true, cmd, timeoutSec);
+        if (res.isOk()) {
+            sCachedMountMasterSupported = Boolean.TRUE;
+            return res;
+        }
+        // Only fall back without -mm if -mm itself is not supported; never blindly re-run a failing
+        // command when -mm is already proven working.
+        if (sCachedMountMasterSupported == null) {
+            ExecResult probe = execWithBinaryRaw(suBin, true, "id -u", 5);
+            if (probe.exitCode == 0 && probe.stdout.trim().equals("0")) {
+                sCachedMountMasterSupported = Boolean.TRUE;
+                return res;
+            }
+            sCachedMountMasterSupported = Boolean.FALSE;
+            return execWithBinaryRaw(suBin, false, cmd, timeoutSec);
+        }
+        return res;
     }
 
     public static ExecResult execSuWithStdin(String suBin, String cmd, byte[] stdinBytes, int timeoutSec) {
@@ -423,6 +489,44 @@ public final class ChrootManager {
         sb.append("{ grep -F \"$C\" /proc/mounts 2>/dev/null | awk '{print $2}'; ")
             .append("grep -F \"$C\" /proc/1/mountinfo 2>/dev/null | awk '{print $5}'; } | sort -u | ")
             .append("while IFS= read -r _m; do [ -n \"$_m\" ] && printf 'MOUNT=%s\\n' \"$_m\"; done\n");
+        sb.append("_dt_c_real=$(cd \"$C\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$C\")\n");
+        sb.append("_dt_sdir='/dev/chroot_sessions'\n");
+        sb.append("if [ \"$C\" != '/data/local/debian' ]; then _dt_sdir=\"/dev/chroot_sessions/$(printf '%s' \"$C\" | tr -c 'A-Za-z0-9._-' '_')\"; fi\n");
+        sb.append("_dt_procs=0; _dt_orphans=0; _dt_ns_list=''\n");
+        sb.append("for _p in /proc/[0-9]*; do\n");
+        sb.append("  _pid=${_p#/proc/}\n");
+        sb.append("  [ \"$_pid\" = \"$$\" ] && continue\n");
+        sb.append("  [ \"$_pid\" = '1' ] && continue\n");
+        sb.append("  _r=$(readlink \"$_p/root\" 2>/dev/null) || continue\n");
+        sb.append("  case \"$_r\" in \"$C\"|\"$C\"/*|\"$_dt_c_real\"|\"$_dt_c_real\"/*) ;; *) continue ;; esac\n");
+        sb.append("  _dt_procs=$((_dt_procs + 1))\n");
+        sb.append("  _ns=$(readlink \"$_p/ns/mnt\" 2>/dev/null || true)\n");
+        sb.append("  if [ -n \"$_ns\" ]; then\n");
+        sb.append("    case \" $_dt_ns_list \" in *\" $_ns \"*) ;; *) _dt_ns_list=\"$_dt_ns_list $_ns\" ;; esac\n");
+        sb.append("  fi\n");
+        sb.append("  _o=0\n");
+        sb.append("  if [ -r \"$_p/mounts\" ] && ! grep -Fq \" $C/proc \" \"$_p/mounts\" 2>/dev/null && ! grep -Fq \" $_dt_c_real/proc \" \"$_p/mounts\" 2>/dev/null; then\n");
+        sb.append("    _o=1\n");
+        sb.append("  else\n");
+        sb.append("    _cm=$(cat \"$_p/comm\" 2>/dev/null || true)\n");
+        sb.append("    _st=$(cat \"$_p/stat\" 2>/dev/null || true)\n");
+        sb.append("    _pp=''; if [ -n \"$_st\" ]; then _sr=${_st##*) }; set -- $_sr; _pp=$2; fi\n");
+        sb.append("    if [ \"$_cm\" = 'opencode-pty' ] && [ \"$_pp\" = '1' ]; then\n");
+        sb.append("      _o=1\n");
+        sb.append("    elif [ -r \"$_p/environ\" ]; then\n");
+        sb.append("      _sid=$(dd if=\"$_p/environ\" bs=4096 count=16 2>/dev/null | tr '\\0' '\\n' | sed -n 's/^DEBIANTERM_SESSION_ID=//p' | head -n 1)\n");
+        sb.append("      case \"$_sid\" in\n");
+        sb.append("        dt_*_*)\n");
+        sb.append("          _srest=${_sid#dt_}; _spid=${_srest%%_*}\n");
+        sb.append("          if [ ! -f \"$_dt_sdir/$_spid\" ] || ! kill -0 \"$_spid\" 2>/dev/null; then _o=1; fi\n");
+        sb.append("          ;;\n");
+        sb.append("      esac\n");
+        sb.append("    fi\n");
+        sb.append("  fi\n");
+        sb.append("  [ \"$_o\" -eq 1 ] && _dt_orphans=$((_dt_orphans + 1))\n");
+        sb.append("done\n");
+        sb.append("_dt_ns_cnt=0; for _x in $_dt_ns_list; do _dt_ns_cnt=$((_dt_ns_cnt + 1)); done\n");
+        sb.append("printf 'PROCS=%s\\nORPHANS=%s\\nMNT_NS=%s\\n' \"$_dt_procs\" \"$_dt_orphans\" \"$_dt_ns_cnt\"\n");
         if (includePhantom) {
             sb.append("echo '__DT_PHANTOM_BEGIN__'\n");
             sb.append("settings get global settings_enable_monitor_phantom_procs 2>/dev/null || true\n");
@@ -486,6 +590,21 @@ public final class ChrootManager {
                 if (!m.isEmpty() && !status.activeMounts.contains(m)) {
                     status.activeMounts.add(m);
                 }
+            } else if (line.startsWith("PROCS=")) {
+                try {
+                    status.activeProcessCount = Integer.parseInt(line.substring("PROCS=".length()).trim());
+                } catch (NumberFormatException ignored) {
+                }
+            } else if (line.startsWith("ORPHANS=")) {
+                try {
+                    status.orphanProcessCount = Integer.parseInt(line.substring("ORPHANS=".length()).trim());
+                } catch (NumberFormatException ignored) {
+                }
+            } else if (line.startsWith("MNT_NS=")) {
+                try {
+                    status.mountNamespaceCount = Integer.parseInt(line.substring("MNT_NS=".length()).trim());
+                } catch (NumberFormatException ignored) {
+                }
             }
         }
         if (!pretty.isEmpty()) {
@@ -533,20 +652,36 @@ public final class ChrootManager {
             boolean includePhantom = Build.VERSION.SDK_INT >= PhantomProcessManager.MIN_AFFECTED_API;
             for (String candidate : buildSuCandidateList(sCachedWorkingSuPath)) {
                 String script = buildUnifiedInspectScript(candidate, cleanChroot, cleanScript, cleanImage, includePhantom);
-                ExecResult res = execWithBinary(candidate, false, script, 12);
+                boolean tryMm = !Boolean.FALSE.equals(sCachedMountMasterSupported);
+                ExecResult res = execWithBinaryRaw(candidate, tryMm, script, 12);
                 ChrootStatus probed = new ChrootStatus();
                 if (res.exitCode == 0 && parseUnifiedInspectOutput(res.stdout, candidate, probed)) {
                     sCachedWorkingSuPath = candidate;
                     sCachedSuVersion = probed.suVersion;
+                    sCachedMountMasterSupported = tryMm ? Boolean.TRUE : Boolean.FALSE;
                     sCachedStatus = probed;
                     sCachedStatusKey = key;
                     sCachedStatusAtMs = System.currentTimeMillis();
                     return probed.copy();
                 }
+                if (tryMm) {
+                    res = execWithBinaryRaw(candidate, false, script, 12);
+                    probed = new ChrootStatus();
+                    if (res.exitCode == 0 && parseUnifiedInspectOutput(res.stdout, candidate, probed)) {
+                        sCachedWorkingSuPath = candidate;
+                        sCachedSuVersion = probed.suVersion;
+                        sCachedMountMasterSupported = Boolean.FALSE;
+                        sCachedStatus = probed;
+                        sCachedStatusKey = key;
+                        sCachedStatusAtMs = System.currentTimeMillis();
+                        return probed.copy();
+                    }
+                }
             }
 
             sCachedWorkingSuPath = null;
             sCachedSuVersion = "";
+            sCachedMountMasterSupported = null;
             ChrootStatus noRoot = new ChrootStatus();
             noRoot.suPath = detectSuPath();
             noRoot.hasRoot = false;
@@ -576,9 +711,7 @@ public final class ChrootManager {
         String qChroot = shellQuote(cleanPath);
         return "_DT_CHROOT=" + qChroot + "\n" +
             "_dt_is_mnt() {\n" +
-            "    grep -qs \" $1 \" /proc/mounts && return 0\n" +
-            "    [ -r /proc/1/mountinfo ] && grep -qs \" $1 \" /proc/1/mountinfo && return 0\n" +
-            "    return 1\n" +
+            "    grep -Fq \" $1 \" /proc/mounts 2>/dev/null\n" +
             "}\n" +
             "mkdir -p \"$_DT_CHROOT/dev\" \"$_DT_CHROOT/dev/pts\" \"$_DT_CHROOT/proc\" \"$_DT_CHROOT/sys\" \"$_DT_CHROOT/tmp\" \"$_DT_CHROOT/dev/shm\" \"$_DT_CHROOT/sdcard\" 2>/dev/null || true\n" +
             "_dt_is_mnt \"$_DT_CHROOT/dev\" || mount -o bind /dev \"$_DT_CHROOT/dev\" >/dev/null 2>&1 || true\n" +
@@ -587,8 +720,16 @@ public final class ChrootManager {
             "_dt_is_mnt \"$_DT_CHROOT/sys\" || mount -t sysfs sysfs \"$_DT_CHROOT/sys\" >/dev/null 2>&1 || true\n" +
             "_dt_is_mnt \"$_DT_CHROOT/tmp\" || mount -t tmpfs -o mode=1777 tmpfs \"$_DT_CHROOT/tmp\" >/dev/null 2>&1 || true\n" +
             "_dt_is_mnt \"$_DT_CHROOT/dev/shm\" || mount -t tmpfs -o mode=1777 tmpfs \"$_DT_CHROOT/dev/shm\" >/dev/null 2>&1 || true\n" +
-            "if [ -d /storage/emulated/0 ] && ! _dt_is_mnt \"$_DT_CHROOT/sdcard\"; then\n" +
-            "    mount -o bind /storage/emulated/0 \"$_DT_CHROOT/sdcard\" >/dev/null 2>&1 || true\n" +
+            "_dt_sd=''\n" +
+            "if [ -d /storage/emulated/0 ] && [ -n \"$(ls -A /storage/emulated/0 2>/dev/null)\" ]; then\n" +
+            "    _dt_sd=/storage/emulated/0\n" +
+            "elif [ -d /data/media/0 ]; then\n" +
+            "    _dt_sd=/data/media/0\n" +
+            "elif [ -d /storage/emulated/0 ]; then\n" +
+            "    _dt_sd=/storage/emulated/0\n" +
+            "fi\n" +
+            "if [ -n \"$_dt_sd\" ] && ! _dt_is_mnt \"$_DT_CHROOT/sdcard\"; then\n" +
+            "    mount -o bind \"$_dt_sd\" \"$_DT_CHROOT/sdcard\" >/dev/null 2>&1 || true\n" +
             "fi\n";
     }
 
@@ -615,6 +756,249 @@ public final class ChrootManager {
             "fi\n";
     }
 
+    /**
+     * Shared POSIX shell process-lifecycle helpers embedded in root chroot and container entry
+     * scripts (and reused by explicit cleanup/unmount commands). Expects {@code CHROOT},
+     * {@code CHROOT_REAL}, {@code SESSION_DIR}, and optionally {@code SESSION_ID} to be defined.
+     */
+    public static String buildChrootProcessHelpersSnippet() {
+        return "_dt_proc_start() {\n" +
+            "    [ -r \"/proc/$1/stat\" ] || return 1\n" +
+            "    _dt_st=$(cat \"/proc/$1/stat\" 2>/dev/null) || return 1\n" +
+            "    _dt_rest=${_dt_st##*) }\n" +
+            "    set -- $_dt_rest\n" +
+            "    [ -n \"${20}\" ] || return 1\n" +
+            "    printf '%s' \"${20}\"\n" +
+            "}\n" +
+            "\n" +
+            "_dt_proc_ppid() {\n" +
+            "    [ -r \"/proc/$1/stat\" ] || return 1\n" +
+            "    _dt_st=$(cat \"/proc/$1/stat\" 2>/dev/null) || return 1\n" +
+            "    _dt_rest=${_dt_st##*) }\n" +
+            "    set -- $_dt_rest\n" +
+            "    [ -n \"$2\" ] || return 1\n" +
+            "    printf '%s' \"$2\"\n" +
+            "}\n" +
+            "\n" +
+            "_dt_is_chroot_proc() {\n" +
+            "    _dt_p=\"$1\"\n" +
+            "    _dt_pid=${_dt_p#/proc/}\n" +
+            "    [ \"$_dt_pid\" = \"$$\" ] && return 1\n" +
+            "    [ \"$_dt_pid\" = '1' ] && return 1\n" +
+            "    _dt_r=$(readlink \"$_dt_p/root\" 2>/dev/null) || return 1\n" +
+            "    case \"$_dt_r\" in\n" +
+            "        \"$CHROOT\"|\"$CHROOT\"/*|\"$CHROOT_REAL\"|\"$CHROOT_REAL\"/*) return 0 ;;\n" +
+            "    esac\n" +
+            "    return 1\n" +
+            "}\n" +
+            "\n" +
+            "_dt_proc_env_val() {\n" +
+            "    [ -r \"$1/environ\" ] || return 1\n" +
+            "    dd if=\"$1/environ\" bs=4096 count=16 2>/dev/null | tr '\\0' '\\n' | sed -n \"s/^$2=//p\" | head -n 1\n" +
+            "}\n" +
+            "\n" +
+            "_dt_is_keepalive_proc() {\n" +
+            "    _dt_ka=$(_dt_proc_env_val \"$1\" 'DEBIANTERM_KEEP_ALIVE' 2>/dev/null || true)\n" +
+            "    [ \"$_dt_ka\" = '1' ] && return 0\n" +
+            "    case \"$2\" in\n" +
+            "        tailscaled|tailscale-fwmar|sshd|nginx|mariadbd|mysqld|postgres|redis-server|php-fpm*|cron|crond|tmux*|screen|dockerd|containerd|dbus-daemon|systemd)\n" +
+            "            return 0\n" +
+            "            ;;\n" +
+            "    esac\n" +
+            "    return 1\n" +
+            "}\n" +
+            "\n" +
+            "_dt_session_pid_alive() {\n" +
+            "    [ -n \"$1\" ] || return 1\n" +
+            "    kill -0 \"$1\" 2>/dev/null || return 1\n" +
+            "    if [ -n \"$2\" ]; then\n" +
+            "        _dt_cur=$(_dt_proc_start \"$1\" 2>/dev/null || true)\n" +
+            "        [ -n \"$_dt_cur\" ] && [ \"$_dt_cur\" != \"$2\" ] && return 1\n" +
+            "    fi\n" +
+            "    return 0\n" +
+            "}\n" +
+            "\n" +
+            "_dt_reap_pids() {\n" +
+            "    _dt_targets=\"$1\"\n" +
+            "    _dt_ticks=\"${2:-15}\"\n" +
+            "    [ -n \"$_dt_targets\" ] || return 0\n" +
+            "    kill -TERM $_dt_targets 2>/dev/null || true\n" +
+            "    _dt_i=0\n" +
+            "    _dt_still=1\n" +
+            "    while [ \"$_dt_i\" -lt \"$_dt_ticks\" ]; do\n" +
+            "        _dt_still=0\n" +
+            "        for _dt_k in $_dt_targets; do\n" +
+            "            if kill -0 \"$_dt_k\" 2>/dev/null; then\n" +
+            "                _dt_still=1\n" +
+            "                break\n" +
+            "            fi\n" +
+            "        done\n" +
+            "        [ \"$_dt_still\" -eq 0 ] && break\n" +
+            "        _dt_i=$((_dt_i + 1))\n" +
+            "        sleep 0.1 2>/dev/null || sleep 1\n" +
+            "    done\n" +
+            "    if [ \"$_dt_still\" -eq 1 ]; then\n" +
+            "        kill -KILL $_dt_targets 2>/dev/null || true\n" +
+            "        sleep 0.1 2>/dev/null || true\n" +
+            "    fi\n" +
+            "}\n" +
+            "\n" +
+            "register_session() {\n" +
+            "    mkdir -p \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "    _dt_my_start=$(_dt_proc_start \"$$\" 2>/dev/null || printf '0')\n" +
+            "    SESSION_ID=\"dt_${$}_${_dt_my_start}\"\n" +
+            "    printf '%s\\n' \"$_dt_my_start\" > \"$SESSION_DIR/$$\" 2>/dev/null || : > \"$SESSION_DIR/$$\" 2>/dev/null || true\n" +
+            "}\n" +
+            "\n" +
+            "clear_session_files() {\n" +
+            "    for _dt_f in \"$SESSION_DIR\"/*; do\n" +
+            "        [ -f \"$_dt_f\" ] && rm -f \"$_dt_f\" 2>/dev/null || true\n" +
+            "    done\n" +
+            "    rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "}\n" +
+            "\n" +
+            "count_live_sessions() {\n" +
+            "    _dt_cnt=0\n" +
+            "    for _dt_f in \"$SESSION_DIR\"/*; do\n" +
+            "        [ -f \"$_dt_f\" ] || continue\n" +
+            "        _dt_spid=$(basename \"$_dt_f\")\n" +
+            "        case \"$_dt_spid\" in\n" +
+            "            ''|*[!0-9]*) rm -f \"$_dt_f\" 2>/dev/null || true; continue ;;\n" +
+            "        esac\n" +
+            "        _dt_rec=$(head -n 1 \"$_dt_f\" 2>/dev/null || true)\n" +
+            "        if _dt_session_pid_alive \"$_dt_spid\" \"$_dt_rec\"; then\n" +
+            "            _dt_cnt=$((_dt_cnt + 1))\n" +
+            "        else\n" +
+            "            rm -f \"$_dt_f\" 2>/dev/null || true\n" +
+            "        fi\n" +
+            "    done\n" +
+            "    printf '%s' \"$_dt_cnt\"\n" +
+            "}\n" +
+            "\n" +
+            "count_chroot_procs() {\n" +
+            "    _dt_pc=0\n" +
+            "    for _dt_p in /proc/[0-9]*; do\n" +
+            "        _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
+            "        _dt_pc=$((_dt_pc + 1))\n" +
+            "    done\n" +
+            "    printf '%s' \"$_dt_pc\"\n" +
+            "}\n" +
+            "\n" +
+            "list_chroot_procs() {\n" +
+            "    _dt_lc=0\n" +
+            "    for _dt_p in /proc/[0-9]*; do\n" +
+            "        _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
+            "        _dt_pid=${_dt_p#/proc/}\n" +
+            "        _dt_ppid=$(_dt_proc_ppid \"$_dt_pid\" 2>/dev/null || printf '?')\n" +
+            "        _dt_comm=$(cat \"$_dt_p/comm\" 2>/dev/null || printf '?')\n" +
+            "        _dt_ns_ok='ok'\n" +
+            "        if [ -r \"$_dt_p/mounts\" ] && ! grep -Fq \" $CHROOT/proc \" \"$_dt_p/mounts\" 2>/dev/null \\\n" +
+            "            && ! grep -Fq \" $CHROOT_REAL/proc \" \"$_dt_p/mounts\" 2>/dev/null; then\n" +
+            "            _dt_ns_ok='detached-zombie'\n" +
+            "        fi\n" +
+            "        printf 'PID=%s PPID=%s COMM=%s NS=%s\\n' \"$_dt_pid\" \"$_dt_ppid\" \"$_dt_comm\" \"$_dt_ns_ok\"\n" +
+            "        _dt_lc=$((_dt_lc + 1))\n" +
+            "    done\n" +
+            "    printf 'TOTAL=%s\\n' \"$_dt_lc\"\n" +
+            "}\n" +
+            "\n" +
+            "cleanup_session_procs() {\n" +
+            "    [ -n \"$SESSION_ID\" ] || return 0\n" +
+            "    _dt_pids=''\n" +
+            "    for _dt_p in /proc/[0-9]*; do\n" +
+            "        _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
+            "        _dt_pid=${_dt_p#/proc/}\n" +
+            "        _dt_comm=$(cat \"$_dt_p/comm\" 2>/dev/null || true)\n" +
+            "        _dt_is_keepalive_proc \"$_dt_p\" \"$_dt_comm\" && continue\n" +
+            "        _dt_sid=$(_dt_proc_env_val \"$_dt_p\" 'DEBIANTERM_SESSION_ID' 2>/dev/null || true)\n" +
+            "        if [ \"$_dt_sid\" = \"$SESSION_ID\" ]; then\n" +
+            "            _dt_pids=\"$_dt_pids $_dt_pid\"\n" +
+            "        fi\n" +
+            "    done\n" +
+            "    _dt_reap_pids \"$_dt_pids\" 15\n" +
+            "}\n" +
+            "\n" +
+            "cleanup_orphans() {\n" +
+            "    _dt_live=$(count_live_sessions)\n" +
+            "    _dt_pids=''\n" +
+            "    for _dt_p in /proc/[0-9]*; do\n" +
+            "        _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
+            "        _dt_pid=${_dt_p#/proc/}\n" +
+            "        _dt_comm=$(cat \"$_dt_p/comm\" 2>/dev/null || true)\n" +
+            "        _dt_ppid=$(_dt_proc_ppid \"$_dt_pid\" 2>/dev/null || true)\n" +
+            "        _dt_hit=0\n" +
+            "        if [ -r \"$_dt_p/mounts\" ] && ! grep -Fq \" $CHROOT/proc \" \"$_dt_p/mounts\" 2>/dev/null \\\n" +
+            "            && ! grep -Fq \" $CHROOT_REAL/proc \" \"$_dt_p/mounts\" 2>/dev/null; then\n" +
+            "            _dt_hit=1\n" +
+            "        fi\n" +
+            "        if [ \"$_dt_hit\" -eq 0 ]; then\n" +
+            "            case \"$_dt_comm\" in\n" +
+            "                opencode-pty)\n" +
+            "                    if [ \"$_dt_live\" -eq 0 ] || [ \"$_dt_ppid\" = '1' ]; then\n" +
+            "                        _dt_hit=1\n" +
+            "                    fi\n" +
+            "                    ;;\n" +
+            "                opencode)\n" +
+            "                    if [ \"$_dt_live\" -eq 0 ] && [ \"$_dt_ppid\" = '1' ]; then\n" +
+            "                        _dt_hit=1\n" +
+            "                    fi\n" +
+            "                    ;;\n" +
+            "            esac\n" +
+            "        fi\n" +
+            "        if [ \"$_dt_hit\" -eq 0 ] && ! _dt_is_keepalive_proc \"$_dt_p\" \"$_dt_comm\"; then\n" +
+            "            _dt_sid=$(_dt_proc_env_val \"$_dt_p\" 'DEBIANTERM_SESSION_ID' 2>/dev/null || true)\n" +
+            "            case \"$_dt_sid\" in\n" +
+            "                dt_*_*)\n" +
+            "                    _dt_srest=${_dt_sid#dt_}\n" +
+            "                    _dt_spid=${_dt_srest%%_*}\n" +
+            "                    _dt_sst=${_dt_srest#*_}\n" +
+            "                    if [ ! -f \"$SESSION_DIR/$_dt_spid\" ] || ! _dt_session_pid_alive \"$_dt_spid\" \"$_dt_sst\"; then\n" +
+            "                        _dt_hit=1\n" +
+            "                    fi\n" +
+            "                    ;;\n" +
+            "            esac\n" +
+            "        fi\n" +
+            "        if [ \"$_dt_hit\" -eq 1 ]; then\n" +
+            "            _dt_pids=\"$_dt_pids $_dt_pid\"\n" +
+            "        fi\n" +
+            "    done\n" +
+            "    if [ -n \"$_dt_pids\" ]; then\n" +
+            "        _dt_added=1\n" +
+            "        while [ \"$_dt_added\" -eq 1 ]; do\n" +
+            "            _dt_added=0\n" +
+            "            for _dt_p in /proc/[0-9]*; do\n" +
+            "                _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
+            "                _dt_pid=${_dt_p#/proc/}\n" +
+            "                case \" $_dt_pids \" in *\" $_dt_pid \"*) continue ;; esac\n" +
+            "                _dt_ppid=$(_dt_proc_ppid \"$_dt_pid\" 2>/dev/null || true)\n" +
+            "                case \" $_dt_pids \" in\n" +
+            "                    *\" $_dt_ppid \"*)\n" +
+            "                        _dt_pids=\"$_dt_pids $_dt_pid\"\n" +
+            "                        _dt_added=1\n" +
+            "                        ;;\n" +
+            "                esac\n" +
+            "            done\n" +
+            "        done\n" +
+            "    fi\n" +
+            "    _dt_reaped=0\n" +
+            "    for _dt_k in $_dt_pids; do\n" +
+            "        _dt_reaped=$((_dt_reaped + 1))\n" +
+            "    done\n" +
+            "    _dt_reap_pids \"$_dt_pids\" 15\n" +
+            "    LAST_REAPED_COUNT=$_dt_reaped\n" +
+            "}\n" +
+            "\n" +
+            "stop_all_chroot_procs() {\n" +
+            "    _dt_pids=''\n" +
+            "    for _dt_p in /proc/[0-9]*; do\n" +
+            "        _dt_is_chroot_proc \"$_dt_p\" || continue\n" +
+            "        _dt_pid=${_dt_p#/proc/}\n" +
+            "        _dt_pids=\"$_dt_pids $_dt_pid\"\n" +
+            "    done\n" +
+            "    _dt_reap_pids \"$_dt_pids\" 20\n" +
+            "}\n";
+    }
+
     public static String generateEntryScript(String chrootPath) {
         String cleanPath = normalizeChrootPath(chrootPath);
         String quotedChroot = shellQuote(cleanPath);
@@ -626,8 +1010,11 @@ public final class ChrootManager {
         return "#!/system/bin/sh\n" +
             "# Generated by DebianTerm - Safe Debian Chroot launcher\n" +
             "CHROOT=" + quotedChroot + "\n" +
+            "CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n" +
             "SESSION_DIR=" + quotedSessionDir + "\n" +
+            "SESSION_ID=''\n" +
             "CLEANED_UP=0\n" +
+            "LAST_REAPED_COUNT=0\n" +
             "\n" +
             "if [ ! -d \"$CHROOT\" ]; then\n" +
             "    echo \"Error: chroot directory not found: $CHROOT\" >&2\n" +
@@ -648,12 +1035,7 @@ public final class ChrootManager {
             "}\n" +
             "\n" +
             "is_mounted() {\n" +
-            "    local target=\"$1\"\n" +
-            "    grep -qs \" $target \" /proc/mounts && return 0\n" +
-            "    if [ -r /proc/1/mountinfo ]; then\n" +
-            "        grep -qs \" $target \" /proc/1/mountinfo && return 0\n" +
-            "    fi\n" +
-            "    return 1\n" +
+            "    grep -Fq \" $1 \" /proc/mounts 2>/dev/null\n" +
             "}\n" +
             "\n" +
             "mount_chroot() {\n" +
@@ -666,103 +1048,107 @@ public final class ChrootManager {
             "    is_mounted \"$CHROOT/tmp\" || run_mount -t tmpfs -o mode=1777 tmpfs \"$CHROOT/tmp\" >/dev/null 2>&1 || true\n" +
             "    is_mounted \"$CHROOT/dev/shm\" || run_mount -t tmpfs -o mode=1777 tmpfs \"$CHROOT/dev/shm\" >/dev/null 2>&1 || true\n" +
             "\n" +
-            "    if [ -d /storage/emulated/0 ] && ! is_mounted \"$CHROOT/sdcard\"; then\n" +
-            "        run_mount -o bind /storage/emulated/0 \"$CHROOT/sdcard\" >/dev/null 2>&1 || true\n" +
+            "    _dt_sd=''\n" +
+            "    if [ -d /storage/emulated/0 ] && [ -n \"$(ls -A /storage/emulated/0 2>/dev/null)\" ]; then\n" +
+            "        _dt_sd=/storage/emulated/0\n" +
+            "    elif [ -d /data/media/0 ]; then\n" +
+            "        _dt_sd=/data/media/0\n" +
+            "    elif [ -d /storage/emulated/0 ]; then\n" +
+            "        _dt_sd=/storage/emulated/0\n" +
+            "    fi\n" +
+            "    if [ -n \"$_dt_sd\" ] && ! is_mounted \"$CHROOT/sdcard\"; then\n" +
+            "        run_mount -o bind \"$_dt_sd\" \"$CHROOT/sdcard\" >/dev/null 2>&1 || true\n" +
             "    fi\n" +
             "\n" +
-            "    local ext_sd=\"\"\n" +
+            "    _dt_ext_sd=''\n" +
             "    if [ \"$has_timeout\" -eq 1 ]; then\n" +
-            "        ext_sd=$(timeout 3 sh -c 'for d in /storage/????-????; do [ -d \"$d\" ] && echo \"$d\" && break; done' 2>/dev/null)\n" +
+            "        _dt_ext_sd=$(timeout 3 sh -c 'for d in /storage/????-????; do [ -d \"$d\" ] && echo \"$d\" && break; done' 2>/dev/null)\n" +
             "    else\n" +
-            "        for d in /storage/????-????; do\n" +
-            "            [ -d \"$d\" ] && ext_sd=\"$d\" && break\n" +
+            "        for _d in /storage/????-????; do\n" +
+            "            [ -d \"$_d\" ] && _dt_ext_sd=\"$_d\" && break\n" +
             "        done\n" +
             "    fi\n" +
-            "    if [ -n \"$ext_sd\" ] && ! is_mounted \"$CHROOT/external_sd\"; then\n" +
-            "        run_mount -o bind \"$ext_sd\" \"$CHROOT/external_sd\" >/dev/null 2>&1 || true\n" +
+            "    if [ -n \"$_dt_ext_sd\" ] && ! is_mounted \"$CHROOT/external_sd\"; then\n" +
+            "        run_mount -o bind \"$_dt_ext_sd\" \"$CHROOT/external_sd\" >/dev/null 2>&1 || true\n" +
             "    fi\n" +
             "}\n" +
             "\n" +
-            "cleanup_orphans() {\n" +
-            "    local _p _pid _root _comm\n" +
-            "    for _p in /proc/[0-9]*; do\n" +
-            "        [ -r \"$_p/cmdline\" ] || continue\n" +
-            "        _pid=${_p#/proc/}\n" +
-            "        [ \"$_pid\" = \"$$\" ] && continue\n" +
-            "        _root=$(readlink \"$_p/root\" 2>/dev/null)\n" +
-            "        case \"$_root\" in\n" +
-            "            \"$CHROOT\"|\"$CHROOT\"/*) ;;\n" +
-            "            *) continue ;;\n" +
-            "        esac\n" +
-            "        _comm=$(cat \"$_p/comm\" 2>/dev/null)\n" +
-            "        [ \"$_comm\" = \"opencode-pty\" ] || continue\n" +
-            "        kill -9 \"$_pid\" 2>/dev/null || true\n" +
-            "    done\n" +
-            "}\n" +
+            buildChrootProcessHelpersSnippet() +
             "\n" +
             "umount_chroot() {\n" +
-            "    cleanup_orphans\n" +
+            "    if [ \"$1\" = 'force' ]; then\n" +
+            "        stop_all_chroot_procs\n" +
+            "    else\n" +
+            "        cleanup_orphans\n" +
+            "    fi\n" +
             "    for sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n" +
-            "        local tgt=\"$CHROOT/$sub\"\n" +
-            "        if is_mounted \"$tgt\"; then\n" +
-            "            umount \"$tgt\" 2>/dev/null || umount -l \"$tgt\" 2>/dev/null || true\n" +
+            "        _dt_tgt=\"$CHROOT/$sub\"\n" +
+            "        if is_mounted \"$_dt_tgt\"; then\n" +
+            "            umount \"$_dt_tgt\" 2>/dev/null || umount -l \"$_dt_tgt\" 2>/dev/null || true\n" +
             "        fi\n" +
             "    done\n" +
-            "}\n" +
-            "\n" +
-            "count_live_sessions() {\n" +
-            "    local count=0\n" +
-            "    local f=\"\"\n" +
-            "    local pid=\"\"\n" +
-            "    for f in \"$SESSION_DIR\"/*; do\n" +
-            "        [ -f \"$f\" ] || continue\n" +
-            "        pid=$(basename \"$f\")\n" +
-            "        if kill -0 \"$pid\" 2>/dev/null; then\n" +
-            "            count=$((count + 1))\n" +
-            "        else\n" +
-            "            rm -f \"$f\" 2>/dev/null || true\n" +
-            "        fi\n" +
-            "    done\n" +
-            "    printf '%s' \"$count\"\n" +
             "}\n" +
             "\n" +
             "cleanup_session() {\n" +
             "    [ \"$CLEANED_UP\" -eq 1 ] && return 0\n" +
             "    CLEANED_UP=1\n" +
+            "    trap '' HUP INT TERM\n" +
             "    rm -f \"$SESSION_DIR/$$\" 2>/dev/null || true\n" +
-            "    local remaining\n" +
-            "    remaining=$(count_live_sessions)\n" +
-            "    if [ \"$remaining\" -eq 0 ]; then\n" +
-            "        umount_chroot\n" +
-            "        rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "    cleanup_session_procs\n" +
+            "    _dt_rem=$(count_live_sessions)\n" +
+            "    if [ \"$_dt_rem\" -eq 0 ]; then\n" +
+            "        cleanup_orphans\n" +
+            "        if [ \"${DEBIANTERM_KILL_ALL_ON_EXIT:-0}\" = '1' ]; then\n" +
+            "            umount_chroot force\n" +
+            "            rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "        else\n" +
+            "            _dt_left=$(count_chroot_procs)\n" +
+            "            if [ \"$_dt_left\" -eq 0 ]; then\n" +
+            "                umount_chroot\n" +
+            "                rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "            fi\n" +
+            "        fi\n" +
             "    fi\n" +
             "}\n" +
             "\n" +
             "case \"$1\" in\n" +
             "    status)\n" +
+            "        _dt_active=$(count_live_sessions)\n" +
+            "        _dt_pcount=$(count_chroot_procs)\n" +
             "        if is_mounted \"$CHROOT/proc\"; then\n" +
-            "            active=$(count_live_sessions)\n" +
-            "            echo \"Debian chroot mounted ($CHROOT) - $active active session(s)\"\n" +
+            "            echo \"Debian chroot mounted ($CHROOT) - $_dt_active active session(s), $_dt_pcount process(es)\"\n" +
             "        else\n" +
-            "            echo \"Debian chroot not mounted ($CHROOT)\"\n" +
+            "            echo \"Debian chroot not mounted ($CHROOT) - $_dt_pcount process(es)\"\n" +
             "        fi\n" +
             "        exit 0\n" +
             "        ;;\n" +
+            "    procs)\n" +
+            "        list_chroot_procs\n" +
+            "        exit 0\n" +
+            "        ;;\n" +
+            "    cleanup)\n" +
+            "        cleanup_orphans\n" +
+            "        echo \"REAPED=$LAST_REAPED_COUNT\"\n" +
+            "        exit 0\n" +
+            "        ;;\n" +
             "    stop|umount)\n" +
-            "        rm -rf \"$SESSION_DIR\" 2>/dev/null || true\n" +
-            "        umount_chroot\n" +
+            "        clear_session_files\n" +
+            "        umount_chroot force\n" +
             "        echo \"Unmounted $CHROOT\"\n" +
             "        exit 0\n" +
             "        ;;\n" +
             "    exec)\n" +
             "        shift\n" +
             "        mount_chroot\n" +
+            "        register_session\n" +
+            "        trap cleanup_session EXIT HUP INT TERM\n" +
             "        if [ \"$#\" -eq 1 ]; then\n" +
             "            _EXEC_CMD=\"$1\"\n" +
             "        else\n" +
             "            _EXEC_CMD=\"$*\"\n" +
             "        fi\n" +
-            "        exec env -i \\\n" +
+            "        RC=0\n" +
+            "        env -i \\\n" +
             "            HOME=/root \\\n" +
             "            USER=root \\\n" +
             "            LOGNAME=root \\\n" +
@@ -770,18 +1156,20 @@ public final class ChrootManager {
             "            COLORTERM=truecolor \\\n" +
             "            LANG=C.UTF-8 \\\n" +
             "            TMPDIR=/tmp \\\n" +
+            "            DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
-            "            chroot \"$CHROOT\" /bin/bash -lc \"$_EXEC_CMD\"\n" +
+            "            chroot \"$CHROOT\" /bin/bash -lc \"$_EXEC_CMD\" || RC=$?\n" +
+            "        cleanup_session\n" +
+            "        exit \"$RC\"\n" +
             "        ;;\n" +
             "esac\n" +
             "\n" +
             "mount_chroot\n" +
-            "mkdir -p \"$SESSION_DIR\" 2>/dev/null || true\n" +
-            ": > \"$SESSION_DIR/$$\" 2>/dev/null || true\n" +
+            "register_session\n" +
             "trap cleanup_session EXIT HUP INT TERM\n" +
             "\n" +
             "RC=0\n" +
-            "if [ -t 0 ] && command -v setsid >/dev/null 2>&1; then\n" +
+            "if [ -t 0 ] && ( [ -x \"$CHROOT/usr/bin/setsid\" ] || command -v setsid >/dev/null 2>&1 ); then\n" +
             "    env -i \\\n" +
             "        HOME=/root \\\n" +
             "        USER=root \\\n" +
@@ -789,6 +1177,8 @@ public final class ChrootManager {
             "        TERM=\"${TERM:-xterm-256color}\" \\\n" +
             "        COLORTERM=truecolor \\\n" +
             "        LANG=C.UTF-8 \\\n" +
+            "        TMPDIR=/tmp \\\n" +
+            "        DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
             "        chroot \"$CHROOT\" setsid -w -c /bin/bash -l || RC=$?\n" +
             "else\n" +
@@ -799,6 +1189,8 @@ public final class ChrootManager {
             "        TERM=\"${TERM:-xterm-256color}\" \\\n" +
             "        COLORTERM=truecolor \\\n" +
             "        LANG=C.UTF-8 \\\n" +
+            "        TMPDIR=/tmp \\\n" +
+            "        DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
             "        chroot \"$CHROOT\" /bin/bash -l || RC=$?\n" +
             "fi\n" +
@@ -828,21 +1220,172 @@ public final class ChrootManager {
         return res;
     }
 
+    public static String buildCleanupOrphansCommand(String chrootPath, String scriptPath) {
+        String cleanPath = normalizeChrootPath(chrootPath);
+        String qChroot = shellQuote(cleanPath);
+        String qScript = shellQuote(scriptPath != null ? scriptPath : "");
+        String sessionDir = "/data/local/debian".equals(cleanPath)
+            ? "/dev/chroot_sessions"
+            : "/dev/chroot_sessions/" + cleanPath.replaceAll("[^A-Za-z0-9._-]", "_");
+        return "if [ -x " + qScript + " ] && grep -Eq '^[[:space:]]*cleanup\\)' " + qScript + " 2>/dev/null; then\n" +
+            "    " + qScript + " cleanup\n" +
+            "    exit $?\n" +
+            "fi\n" +
+            "CHROOT=" + qChroot + "\n" +
+            "CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n" +
+            "SESSION_DIR=" + shellQuote(sessionDir) + "\n" +
+            "SESSION_ID=''\n" +
+            "LAST_REAPED_COUNT=0\n" +
+            buildChrootProcessHelpersSnippet() +
+            "cleanup_orphans\n" +
+            "echo \"REAPED=$LAST_REAPED_COUNT\"\n";
+    }
+
+    public static ExecResult cleanupChrootOrphans(String chrootPath, String scriptPath) {
+        String suBin = resolveWorkingSuPath();
+        ExecResult res = execWithBinary(suBin, true, buildCleanupOrphansCommand(chrootPath, scriptPath), 20);
+        invalidateStatusCache();
+        return res;
+    }
+
+    public static int parseReapedCount(String stdout) {
+        if (stdout == null) return 0;
+        for (String line : stdout.split("\\r?\\n")) {
+            if (line.startsWith("REAPED=")) {
+                try {
+                    return Math.max(0, Integer.parseInt(line.substring("REAPED=".length()).trim()));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Generates a POSIX root script that gracefully stops one or more root-owned terminal session
+     * PID trees (sending SIGHUP/SIGTERM to descendants first so the entry script's {@code trap
+     * cleanup_session} runs cleanly, falling back to SIGKILL after {@code graceMs}).
+     */
+    public static String buildTerminateRootPidsCommand(List<Integer> pids, long graceMs) {
+        StringBuilder validPids = new StringBuilder();
+        if (pids != null) {
+            for (Integer p : pids) {
+                if (p != null && p > 1) {
+                    if (validPids.length() > 0) validPids.append(' ');
+                    validPids.append(p.intValue());
+                }
+            }
+        }
+        if (validPids.length() == 0) {
+            return "exit 0\n";
+        }
+        long clampedMs = Math.max(200L, Math.min(5000L, graceMs));
+        int ticks = (int) Math.max(2L, (clampedMs + 99L) / 100L);
+        return "_dt_collect_desc() {\n" +
+            "    _q=\"$1\"\n" +
+            "    _out=''\n" +
+            "    while [ -n \"$_q\" ]; do\n" +
+            "        _next=''\n" +
+            "        for _cur in $_q; do\n" +
+            "            for _p in /proc/[0-9]*; do\n" +
+            "                [ -r \"$_p/stat\" ] || continue\n" +
+            "                _cpid=${_p#/proc/}\n" +
+            "                [ \"$_cpid\" = \"$$\" ] && continue\n" +
+            "                _st=$(cat \"$_p/stat\" 2>/dev/null) || continue\n" +
+            "                _rest=${_st##*) }\n" +
+            "                set -- $_rest\n" +
+            "                if [ \"$2\" = \"$_cur\" ]; then\n" +
+            "                    case \" $_out $1 \" in\n" +
+            "                        *\" $_cpid \"*) ;;\n" +
+            "                        *)\n" +
+            "                            _out=\"$_cpid $_out\"\n" +
+            "                            _next=\"$_next $_cpid\"\n" +
+            "                            ;;\n" +
+            "                    esac\n" +
+            "                fi\n" +
+            "            done\n" +
+            "        done\n" +
+            "        _q=\"$_next\"\n" +
+            "    done\n" +
+            "    printf '%s' \"$_out\"\n" +
+            "}\n" +
+            "_ROOT_PIDS='" + validPids + "'\n" +
+            "_ALL_DESC=''\n" +
+            "for _rp in $_ROOT_PIDS; do\n" +
+            "    kill -0 \"$_rp\" 2>/dev/null || continue\n" +
+            "    _d=$(_dt_collect_desc \"$_rp\")\n" +
+            "    if [ -n \"$_d\" ]; then\n" +
+            "        _ALL_DESC=\"$_ALL_DESC $_d\"\n" +
+            "        kill -HUP $_d 2>/dev/null || true\n" +
+            "        kill -TERM $_d 2>/dev/null || true\n" +
+            "    fi\n" +
+            "    kill -HUP \"-$_rp\" \"$_rp\" 2>/dev/null || true\n" +
+            "    kill -TERM \"$_rp\" 2>/dev/null || true\n" +
+            "done\n" +
+            "_i=0\n" +
+            "while [ \"$_i\" -lt " + ticks + " ]; do\n" +
+            "    _alive=0\n" +
+            "    for _rp in $_ROOT_PIDS; do\n" +
+            "        if kill -0 \"$_rp\" 2>/dev/null; then _alive=1; break; fi\n" +
+            "    done\n" +
+            "    [ \"$_alive\" -eq 0 ] && break\n" +
+            "    _i=$((_i + 1))\n" +
+            "    sleep 0.1 2>/dev/null || sleep 1\n" +
+            "done\n" +
+            "for _rp in $_ROOT_PIDS; do\n" +
+            "    if kill -0 \"$_rp\" 2>/dev/null; then\n" +
+            "        _d2=$(_dt_collect_desc \"$_rp\")\n" +
+            "        [ -n \"$_d2\" ] && kill -KILL $_d2 2>/dev/null || true\n" +
+            "        kill -KILL \"-$_rp\" \"$_rp\" 2>/dev/null || true\n" +
+            "    fi\n" +
+            "done\n" +
+            "for _dp in $_ALL_DESC; do\n" +
+            "    kill -0 \"$_dp\" 2>/dev/null && kill -KILL \"$_dp\" 2>/dev/null || true\n" +
+            "done\n";
+    }
+
+    public static void terminateRootSessionPidsAsync(final List<Integer> pids, final long graceMs) {
+        if (pids == null || pids.isEmpty()) return;
+        final List<Integer> snapshot = new ArrayList<>(pids);
+        Thread t = new Thread(() -> {
+            try {
+                String cmd = buildTerminateRootPidsCommand(snapshot, graceMs);
+                int timeoutSec = (int) Math.max(6L, (graceMs / 1000L) + 5L);
+                execSu(cmd, timeoutSec, true);
+            } catch (Throwable ignored) {
+            }
+        }, "DebianTerm-RootSessionReap");
+        t.setDaemon(true);
+        t.start();
+    }
+
     public static ExecResult unmountChroot(String chrootPath, String scriptPath) {
         String suBin = resolveWorkingSuPath();
-        String qChroot = shellQuote(chrootPath);
-        String qScript = shellQuote(scriptPath);
+        String cleanPath = normalizeChrootPath(chrootPath);
+        String qChroot = shellQuote(cleanPath);
+        String qScript = shellQuote(scriptPath != null ? scriptPath : "");
+        String sessionDir = "/data/local/debian".equals(cleanPath)
+            ? "/dev/chroot_sessions"
+            : "/dev/chroot_sessions/" + cleanPath.replaceAll("[^A-Za-z0-9._-]", "_");
 
         String cmd =
-            "if [ -x " + qScript + " ]; then " + qScript + " umount; fi; " +
-            "for sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do " +
-            "  tgt=" + qChroot + "/\"$sub\"; " +
-            "  if grep -qs \" $tgt \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then " +
-            "    umount \"$tgt\" 2>/dev/null || umount -l \"$tgt\" 2>/dev/null || true; " +
-            "  fi; " +
-            "done; " +
+            "CHROOT=" + qChroot + "\n" +
+            "CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n" +
+            "SESSION_DIR=" + shellQuote(sessionDir) + "\n" +
+            "SESSION_ID=''\n" +
+            "LAST_REAPED_COUNT=0\n" +
+            buildChrootProcessHelpersSnippet() +
+            "if [ -x " + qScript + " ]; then " + qScript + " umount >/dev/null 2>&1 || true; fi\n" +
+            "clear_session_files\n" +
+            "stop_all_chroot_procs\n" +
+            "for sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n" +
+            "  tgt=\"$CHROOT/$sub\"\n" +
+            "  if grep -Fq \" $tgt \" /proc/mounts 2>/dev/null; then\n" +
+            "    umount \"$tgt\" 2>/dev/null || umount -l \"$tgt\" 2>/dev/null || true\n" +
+            "  fi\n" +
+            "done\n" +
             "echo " + shellQuote(AppI18n.tr("Desmontaje completado.", "Unmount completed."));
-        ExecResult res = execWithBinary(suBin, true, cmd, 20);
+        ExecResult res = execWithBinary(suBin, true, cmd, 25);
         invalidateStatusCache();
         return res;
     }

@@ -1,11 +1,11 @@
 # DebianTerm — Grafo de arquitectura y revisión
 
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
-- **Commit base:** `492a07e` — *Release v2.5.7-rust*; fixes en `07d73dc`, `6e1bbd3`, `78ac81f` y releases **v2.5.8-rust** / **v2.5.9-rust**
-- **Fecha:** 2026-12-12
-- **Tamaño:** 52 archivos Java (33.671 LOC) + 43 archivos Rust (~10,5k LOC)
-- **Grafo graphify:** 3.164 nodos · 9.127 aristas · 110 comunidades · **0 ciclos de imports**
-- **Frescura:** reconstruido sobre HEAD el 2026-12-12
+- **Commit base:** `v2.5.10-rust` (`versionCode 23`) — endurecimiento integral de ciclo de vida chroot/namespaces/sesiones root (2026-12-13)
+- **Fecha:** 2026-12-13
+- **Tamaño:** 52 archivos Java (~34,8k LOC) + 43 archivos Rust (~10,5k LOC)
+- **Grafo graphify:** 3.185 nodos · 9.207 aristas · 114 comunidades · **0 ciclos de imports**
+- **Frescura:** reconstruido con `graphify update .` el 2026-12-13
 
 ---
 
@@ -212,41 +212,38 @@ sequenceDiagram
   participant D as Debian chroot
 
   U->>A: Abre terminal / espacio
-  A->>S: exec debian
-  S->>K: mount bind /dev, devpts, proc, sys,<br/>tmp, shm, sdcard, external_sd
-  S->>K: mkdir /dev/chroot_sessions + marcador PID
-  S->>D: chroot /bin/bash -l
+  A->>S: exec su -mm -c debian (namespace global)
+  S->>K: is_mounted (/proc/mounts) + mount bind /dev, devpts, proc, sys, tmp, shm, sdcard, external_sd
+  S->>S: register_session (PID + starttime) + DEBIANTERM_SESSION_ID
+  S->>D: chroot setsid -w -c /bin/bash -l
   D-->>U: shell listo
 
   U->>A: Cierra terminal / app
-  A--xS: cierra el PTY (SIGHUP)
-  S->>S: trap EXIT -> cleanup_session
-  S->>S: cleanup_orphans (mata opencode-pty del chroot)
-  S->>K: umount -l de los 8 puntos
-  Note over S,D: ✅ Corregido: cleanup_orphans mata el daemon<br/>huérfano antes de desmontar (por /proc/PID/root).
+  A->>S: finishGracefully (SIGHUP/SIGTERM + fallback su tree si EPERM en KSU)
+  S->>S: trap cleanup_session (trap '' HUP INT TERM)
+  S->>S: cleanup_session_procs (reap efímeros del SESSION_ID, respeta keepalive)
+  S->>S: si 0 sesiones vivas -> cleanup_orphans (opencode-pty/opencode+hijos/sesiones muertas/zombis 0-mount)
+  S->>K: si 0 procesos en CHROOT (o stop/umount) -> umount limpio (sin romper daemons persistentes)
+  Note over S,D: ✅ Endurecido: namespace único (-mm), cierre real UID 0,<br/>limpieza en 3 niveles y guarda anti-zombi antes de desmontar.
 ```
 
-### Bug confirmado en producción y fix aplicado
+### Bugs confirmados en producción y endurecimiento aplicado
 
-En el teléfono se encontró un `opencode-pty` huérfano (PID 24216, PPID 1) con
-**23 h vivo y 16 h 10 min de CPU**, girando al 100% de un núcleo, después de que
-se cerrara una sesión anterior del chroot. Su runtime dir había sido borrado.
+1. **Huérfano `opencode-pty` al 100% CPU (v2.5.8/v2.5.9) + `opencode serve` / MCP duplicados / namespaces zombi (endurecimiento integral):**
+   - Inicialmente se detectó `opencode-pty` (PID 24216) quemando 1 núcleo 23 h, y posteriormente se comprobó que `cleanup_orphans()` limitado a `opencode-pty` dejaba sobrevivir `opencode serve --service`, hijos duplicados (`rea mcp`) y 4 mount namespaces fragmentados con procesos en estado zombi (`0 mounts`).
+   - Además, `TerminalSession.finishGracefully()` fallaba silenciosamente con `EPERM` en KernelSU/APatch (app UID vs `su` UID 0), `is_mounted()` tenía falsos positivos leyendo `/proc/1/mountinfo`, y el análisis con `graphify callers "execWithBinary"` destapó 6 invocaciones de `su` sin `-mm` (incluido el probe gráfico de contenedores `.img` en `MainActivity`, `DesktopManager`, `BackupManager`, `DebianUpgradeManager`, `ChrootInstaller` y `DebianTermService`).
 
-**Fix aplicado (`✅`)**: se añadió `cleanup_orphans()` a los dos generadores de
-scripts:
+**Fix integral aplicado (`✅`)**:
 
-- `ChrootManager.generateEntryScript()` (`android-app/src/com/debianchroot/term/ChrootManager.java`)
-- `RootContainerManager.buildContainerEntryScript()` (`android-app/src/com/debianchroot/term/RootContainerManager.java`)
-
-La función recorre `/proc/[0-9]*/cmdline`, comprueba que
-`readlink /proc/PID/root` esté dentro de `$CHROOT` y mata únicamente procesos
-`opencode-pty ... daemon` de ese chroot. Se llama al inicio de `umount_chroot()`,
-antes de desmontar. No usa `pkill` (no siempre disponible en Android) y no toca
-daemons de otros contenedores.
-
-También se actualizó `VerifyAll.java` (tests 4 y 35) y se aplicó el mismo parche
-al script instalado en el teléfono, con respaldo
-`/data/local/bin/debian.bak-cleanup-20261212`.
+- **Namespace global unificado (`su -mm`):** cacheado en `ChrootManager.inspectStatusCached()` sin prompts extra y aplicado vía `buildSuShellCommand(...)` / `mountMaster=true` en `DebianTermService`, `ChrootInstaller`, `RootContainerManager`, `DesktopManager`, `BackupManager`, `DebianUpgradeManager` y `MainActivity`.
+- **Cierre real de sesiones root UID 0:** `TerminalSession.wasSignalPermissionDenied()` + `closeTerminalFdOnce()` coordinados con `ChrootManager.buildTerminateRootPidsCommand(...)` desde `DebianTermService` (`removeSessionInternal`, `stopAllSessionsAndSelf`, `onDestroy`).
+- **Helpers compartidos de ciclo de vida (`ChrootManager.buildChrootProcessHelpersSnippet()`):** reutilizados por `ChrootManager`, `RootContainerManager`, `unmountChroot` y `buildUnmountContainerCommand`:
+  - `is_mounted()` sobre `/proc/mounts` del namespace actual + fallback `/data/media/0` para `/sdcard`.
+  - Marcadores inmunes a reciclaje de PID (`/proc/PID/stat` starttime) y etiquetado `DEBIANTERM_SESSION_ID` + registro de sesión en `exec)`.
+  - Limpieza en 3 niveles: `cleanup_session_procs` (por sesión), `cleanup_orphans` (huérfanos `opencode-pty`/`opencode` + árboles hijos, sesiones muertas y zombis sin `$CHROOT/proc`, preservando `DEBIANTERM_KEEP_ALIVE=1` y daemons persistentes), y `stop_all_chroot_procs` (`stop|umount` / botón desmontar).
+  - Guarda de desmontaje automático: en cierre de última pestaña solo desmonta si `count_chroot_procs == 0` (salvo `DEBIANTERM_KILL_ALL_ON_EXIT=1`) para nunca arrancar `/proc`/`/dev` bajo daemons vivos.
+  - Subcomandos `cleanup` y `procs`, métricas `PROCS`/`ORPHANS`/`MNT_NS` en `ChrootStatus`, y botón **Limpiar procesos huérfanos** en UI.
+  - Cobertura end-to-end con subprocesos reales en `VerifyAll` (Test 40; **40/40 PASS**).
 
 
 ---
@@ -255,14 +252,15 @@ al script instalado en el teléfono, con respaldo
 
 | Prioridad | Hallazgo | Evidencia | Estado |
 |---|---|---|---|
-| **P1** | Fuga de procesos al cerrar el chroot | `ChrootManager` / `RootContainerManager`; caso real PID 24216 | **✅ Corregido**: `cleanup_orphans()` + tests |
-| **P2** | `MainActivity` es un monolito | 8.533 LOC; nodo dios con 255 aristas | **Pendiente**: extraer controladores |
+| **P1** | Fuga de procesos y namespaces zombi al cerrar el chroot | `ChrootManager` / `RootContainerManager`; PID 24216 + `opencode serve` / `rea mcp` duplicados | **✅ Endurecido**: limpieza en 3 niveles, `DEBIANTERM_SESSION_ID`, guarda anti-zombi y tests |
+| **P2** | `MainActivity` es un monolito | ~8.580 LOC; nodo dios con 255 aristas | **Pendiente**: extraer controladores |
 | **P3** | Ciclos de imports en `rfb` | 4 ciclos: `mod ↔ session ↔ protocol ↔ handshake` | **✅ Corregido**: nuevo `rfb/types.rs`; 0 ciclos |
 | **P4** | Doble implementación Java + Rust | `SixelDecoder`, `TarExtractor`, `RfbClient`, `TerminalEmulator` | **Aceptado**: harness de paridad en CI |
 | **P5** | `targetSdk=28` | `AndroidManifest.xml` | **📄 Documentado** abajo |
 | **P6** | Cobertura incompleta del grafo | 29 archivos sin clasificar: 12 `.so`, 10 `.xml`, 3 sin extensión | **Parcial**: nodos externos en el grafo curado |
-| **P7** | Valores por defecto que calientan el equipo | `auto_wakelock=true`, `auto_enter_terminal=true` | **Pendiente**: opt-in / aviso en UI |
-| **P8** | Spin del daemon PTY **activo** (upstream) | `opencode-pty 0.6.0` (PID 7663 al 99%; el shell de la sesión dejó de responder) | **Mitigado**: reiniciar OpenCode; actualizar upstream |
+| **P7** | Valores por defecto que calientan el equipo | `auto_wakelock=false` y `auto_enter_terminal=false` en `TerminalSettings` (solo activos si el usuario los enciende) | **Verificado**: opt-in en código |
+| **P8** | Spin del daemon PTY **activo** (upstream) | `opencode-pty 0.6.0` (PID 7663 al 99%; el shell de la sesión dejó de responder) | **Mitigado**: reiniciar OpenCode + botón limpieza huérfanos en UI |
+| **P9** | Cierre fallido UID 0 (`EPERM` en KSU) y fragmentación de mount namespaces sin `-mm` | `TerminalSession`, `DebianTermService` y 6 callers de `execWithBinary`/`execSu` detectados con `graphify callers` | **✅ Corregido**: `-mm` unificado en toda la app + terminación root por árbol de procesos |
 
 ### P8 — spin del daemon PTY activo
 
@@ -285,22 +283,21 @@ y las restricciones de procesos en segundo plano de Android 14/15.
 
 | Cambio | Validación |
 |---|---|
-| `cleanup_orphans()` en `ChrootManager` y `RootContainerManager` | `javac` OK · `sh -n` OK · tests 4 y 35 de `VerifyAll` OK |
+| Endurecimiento ciclo de vida chroot/namespaces/sesiones root + UI | `preflight.sh` OK · `VerifyAll` **40/40 PASS** (incluye Test 40 con subprocesos reales) |
 | `rfb/types.rs` + imports actualizados | `cargo test --workspace --all-targets` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK |
-| Script instalado en el teléfono | Parcheado con respaldo · `sh -n` OK |
-| Grafo graphify regenerado | 3.162 nodos · 9.124 aristas · **0 ciclos de imports** |
+| Grafo graphify regenerado | **3.185 nodos · 9.207 aristas · 114 comunidades · 0 ciclos de imports** |
 
 
 ### Estado del grafo graphify
 
-- 3.164 nodos · 9.127 aristas · 110 comunidades (46 mostradas).
-- 87% aristas EXTRACTED · 13% INFERRED (confianza media 0.85).
+- **3.185 nodos · 9.207 aristas · 114 comunidades** (49 mostradas, 65 delgadas omitidas).
+- 87% aristas EXTRACTED · 13% INFERRED (confianza media 0.85) · 0% AMBIGUOUS.
 - **0 ciclos de imports** (antes había 4 en `rfb`).
-- Nodos dios: `MainActivity` (255), `TerminalEmulator` (139), `LorieView` (108),
-  `TerminalView` (104), `TerminalSettings` (104), `TerminalSession` (96),
-  `DebianTermService` (81), `CoreError` (62), `VerifyAll` (59), `RfbClient` (56).
+- Nodos dios: `MainActivity` (255), `TerminalEmulator` (147), `LorieView` (108),
+  `TerminalView` (101), `TerminalSettings` (95), `DebianTermService` (83),
+  `CoreError` (62), `VerifyAll` (61), `RfbClient` (56), `TerminalSession` (55).
 - Artefactos: `graphify-out/graph.json`, `graph.html`, `GRAPH_REPORT.md`,
-  `manifest.json` (actualizados el 2026-12-12).
+  `manifest.json` (actualizados el 2026-12-13).
 - `graphify-out/` y `.agents/` están **sin trackear** en git (`??`).
 
 ### Lo que está bien

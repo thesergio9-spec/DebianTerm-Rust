@@ -67,6 +67,8 @@ public final class TerminalSession extends TerminalOutput {
      * {@link JNI#createSubprocess(String, String, String[], String[], int[], int, int, int, int)}.
      */
     private int mTerminalFileDescriptor;
+    private boolean mTerminalFdClosed;
+    private volatile boolean mSignalPermissionDenied;
 
     /** Set by the application for user identification of session, not by terminal. */
     public String mSessionName;
@@ -244,6 +246,10 @@ public final class TerminalSession extends TerminalOutput {
         notifyScreenUpdate();
     }
 
+    public boolean wasSignalPermissionDenied() {
+        return mSignalPermissionDenied;
+    }
+
     /**
      * Gracefully finish this terminal session by sending SIGHUP and SIGTERM first so interactive
      * shells and chroot traps can flush history and unmount cleanly, falling back to SIGKILL
@@ -257,17 +263,24 @@ public final class TerminalSession extends TerminalOutput {
         if (pid <= 0) {
             return;
         }
+        mSignalPermissionDenied = false;
         try {
             Os.kill(-pid, OsConstants.SIGHUP);
-        } catch (ErrnoException | RuntimeException | LinkageError ignored) {
+        } catch (ErrnoException e) {
+            if (e.errno == OsConstants.EPERM) mSignalPermissionDenied = true;
+        } catch (RuntimeException | LinkageError ignored) {
         }
         try {
             Os.kill(pid, OsConstants.SIGHUP);
-        } catch (ErrnoException | RuntimeException | LinkageError ignored) {
+        } catch (ErrnoException e) {
+            if (e.errno == OsConstants.EPERM) mSignalPermissionDenied = true;
+        } catch (RuntimeException | LinkageError ignored) {
         }
         try {
             Os.kill(pid, OsConstants.SIGTERM);
-        } catch (ErrnoException | RuntimeException | LinkageError ignored) {
+        } catch (ErrnoException e) {
+            if (e.errno == OsConstants.EPERM) mSignalPermissionDenied = true;
+        } catch (RuntimeException | LinkageError ignored) {
         }
 
         final long timeout = Math.max(100L, graceTimeoutMs);
@@ -287,7 +300,9 @@ public final class TerminalSession extends TerminalOutput {
             if (isRunning()) {
                 try {
                     Os.kill(-pid, OsConstants.SIGKILL);
-                } catch (ErrnoException | RuntimeException | LinkageError ignored) {
+                } catch (ErrnoException e) {
+                    if (e.errno == OsConstants.EPERM) mSignalPermissionDenied = true;
+                } catch (RuntimeException | LinkageError ignored) {
                 }
                 finishIfRunning();
             }
@@ -302,8 +317,25 @@ public final class TerminalSession extends TerminalOutput {
             try {
                 Os.kill(mShellPid, OsConstants.SIGKILL);
             } catch (ErrnoException e) {
+                if (e.errno == OsConstants.EPERM) mSignalPermissionDenied = true;
                 Logger.logWarn(mClient, LOG_TAG, "Failed sending SIGKILL: " + e.getMessage());
             }
+        }
+    }
+
+    private void closeTerminalFdOnce() {
+        final int fdToClose;
+        synchronized (this) {
+            if (mTerminalFdClosed || mTerminalFileDescriptor <= 0) {
+                return;
+            }
+            mTerminalFdClosed = true;
+            fdToClose = mTerminalFileDescriptor;
+        }
+        if (RustBridge.ensureLoaded()) {
+            RustBridge.nativeClose(fdToClose);
+        } else {
+            JNI.close(fdToClose);
         }
     }
 
@@ -317,11 +349,7 @@ public final class TerminalSession extends TerminalOutput {
         // Stop the reader and writer threads, and close the I/O streams
         mTerminalToProcessIOQueue.close();
         mProcessToTerminalIOQueue.close();
-        if (RustBridge.ensureLoaded()) {
-            RustBridge.nativeClose(mTerminalFileDescriptor);
-        } else {
-            JNI.close(mTerminalFileDescriptor);
-        }
+        closeTerminalFdOnce();
     }
 
     @Override

@@ -460,11 +460,14 @@ public final class RootContainerManager {
             "CONTAINER_ID=" + qId + "\n" +
             "CONTAINER_HOST=" + qId + "\n" +
             "CHROOT=" + qChroot + "\n" +
+            "CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n" +
             "IMAGE_PATH=" + qImage + "\n" +
             "IS_IMAGE=" + isImg + "\n" +
             "USE_NAMESPACES=" + useNs + "\n" +
             "SESSION_DIR=" + qSessionDir + "\n" +
+            "SESSION_ID=''\n" +
             "CLEANED_UP=0\n" +
+            "LAST_REAPED_COUNT=0\n" +
             "\n" +
             "has_timeout=0\n" +
             "if command -v timeout >/dev/null 2>&1; then\n" +
@@ -480,12 +483,7 @@ public final class RootContainerManager {
             "}\n" +
             "\n" +
             "is_mounted() {\n" +
-            "    _t=\"$1\"\n" +
-            "    grep -qs \" $_t \" /proc/mounts && return 0\n" +
-            "    if [ -r /proc/1/mountinfo ]; then\n" +
-            "        grep -qs \" $_t \" /proc/1/mountinfo && return 0\n" +
-            "    fi\n" +
-            "    return 1\n" +
+            "    grep -Fq \" $1 \" /proc/mounts 2>/dev/null\n" +
             "}\n" +
             "\n" +
             "find_loop_for_image() {\n" +
@@ -550,6 +548,7 @@ public final class RootContainerManager {
             "        echo \"" + AppI18n.tr("Error: directorio rootfs no encontrado: $CHROOT", "Error: rootfs directory not found: $CHROOT") + "\" >&2\n" +
             "        return 1\n" +
             "    fi\n" +
+            "    CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n" +
             "    mkdir -p \"$CHROOT/dev\" \"$CHROOT/dev/pts\" \"$CHROOT/proc\" \"$CHROOT/sys\" \"$CHROOT/tmp\" \"$CHROOT/dev/shm\" \"$CHROOT/sdcard\" \"$CHROOT/external_sd\" 2>/dev/null || true\n" +
             "    is_mounted \"$CHROOT/dev\" || run_mount -o bind /dev \"$CHROOT/dev\" >/dev/null 2>&1 || true\n" +
             "    is_mounted \"$CHROOT/dev/pts\" || run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
@@ -557,8 +556,16 @@ public final class RootContainerManager {
             "    is_mounted \"$CHROOT/sys\" || run_mount -t sysfs sysfs \"$CHROOT/sys\" >/dev/null 2>&1 || true\n" +
             "    is_mounted \"$CHROOT/tmp\" || run_mount -t tmpfs -o mode=1777 tmpfs \"$CHROOT/tmp\" >/dev/null 2>&1 || true\n" +
             "    is_mounted \"$CHROOT/dev/shm\" || run_mount -t tmpfs -o mode=1777 tmpfs \"$CHROOT/dev/shm\" >/dev/null 2>&1 || true\n" +
-            "    if [ -d /storage/emulated/0 ] && ! is_mounted \"$CHROOT/sdcard\"; then\n" +
-            "        run_mount -o bind /storage/emulated/0 \"$CHROOT/sdcard\" >/dev/null 2>&1 || true\n" +
+            "    _dt_sd=''\n" +
+            "    if [ -d /storage/emulated/0 ] && [ -n \"$(ls -A /storage/emulated/0 2>/dev/null)\" ]; then\n" +
+            "        _dt_sd=/storage/emulated/0\n" +
+            "    elif [ -d /data/media/0 ]; then\n" +
+            "        _dt_sd=/data/media/0\n" +
+            "    elif [ -d /storage/emulated/0 ]; then\n" +
+            "        _dt_sd=/storage/emulated/0\n" +
+            "    fi\n" +
+            "    if [ -n \"$_dt_sd\" ] && ! is_mounted \"$CHROOT/sdcard\"; then\n" +
+            "        run_mount -o bind \"$_dt_sd\" \"$CHROOT/sdcard\" >/dev/null 2>&1 || true\n" +
             "    fi\n" +
             "    _ext_sd=''\n" +
             "    for _d in /storage/????-????; do\n" +
@@ -569,24 +576,14 @@ public final class RootContainerManager {
             "    fi\n" +
             "}\n" +
             "\n" +
-            "cleanup_orphans() {\n" +
-            "    for _p in /proc/[0-9]*; do\n" +
-            "        [ -r \"$_p/cmdline\" ] || continue\n" +
-            "        _pid=${_p#/proc/}\n" +
-            "        [ \"$_pid\" = \"$$\" ] && continue\n" +
-            "        _root=$(readlink \"$_p/root\" 2>/dev/null)\n" +
-            "        case \"$_root\" in\n" +
-            "            \"$CHROOT\"|\"$CHROOT\"/*) ;;\n" +
-            "            *) continue ;;\n" +
-            "        esac\n" +
-            "        _comm=$(cat \"$_p/comm\" 2>/dev/null)\n" +
-            "        [ \"$_comm\" = \"opencode-pty\" ] || continue\n" +
-            "        kill -9 \"$_pid\" 2>/dev/null || true\n" +
-            "    done\n" +
-            "}\n" +
+            ChrootManager.buildChrootProcessHelpersSnippet() +
             "\n" +
             "umount_chroot() {\n" +
-            "    cleanup_orphans\n" +
+            "    if [ \"$1\" = 'force' ]; then\n" +
+            "        stop_all_chroot_procs\n" +
+            "    else\n" +
+            "        cleanup_orphans\n" +
+            "    fi\n" +
             "    for _sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n" +
             "        _tgt=\"$CHROOT/$_sub\"\n" +
             "        if is_mounted \"$_tgt\"; then\n" +
@@ -596,28 +593,25 @@ public final class RootContainerManager {
             "    umount_image_if_needed\n" +
             "}\n" +
             "\n" +
-            "count_live_sessions() {\n" +
-            "    _cnt=0\n" +
-            "    for _f in \"$SESSION_DIR\"/*; do\n" +
-            "        [ -f \"$_f\" ] || continue\n" +
-            "        _pid=$(basename \"$_f\")\n" +
-            "        if kill -0 \"$_pid\" 2>/dev/null; then\n" +
-            "            _cnt=$((_cnt + 1))\n" +
-            "        else\n" +
-            "            rm -f \"$_f\" 2>/dev/null || true\n" +
-            "        fi\n" +
-            "    done\n" +
-            "    printf '%s' \"$_cnt\"\n" +
-            "}\n" +
-            "\n" +
             "cleanup_session() {\n" +
             "    [ \"$CLEANED_UP\" -eq 1 ] && return 0\n" +
             "    CLEANED_UP=1\n" +
+            "    trap '' HUP INT TERM\n" +
             "    rm -f \"$SESSION_DIR/$$\" 2>/dev/null || true\n" +
+            "    cleanup_session_procs\n" +
             "    _rem=$(count_live_sessions)\n" +
             "    if [ \"$_rem\" -eq 0 ]; then\n" +
-            "        umount_chroot\n" +
-            "        rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "        cleanup_orphans\n" +
+            "        if [ \"${DEBIANTERM_KILL_ALL_ON_EXIT:-0}\" = '1' ]; then\n" +
+            "            umount_chroot force\n" +
+            "            rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "        else\n" +
+            "            _left=$(count_chroot_procs)\n" +
+            "            if [ \"$_left\" -eq 0 ]; then\n" +
+            "                umount_chroot\n" +
+            "                rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "            fi\n" +
+            "        fi\n" +
             "    fi\n" +
             "}\n" +
             "\n" +
@@ -633,31 +627,31 @@ public final class RootContainerManager {
             "    _cmd=\"$2\"\n" +
             "    if can_use_unshare; then\n" +
             "        unshare -m -u -i -p -f /system/bin/sh -c '\n" +
-            "            _ch=\"$1\"; _host=\"$2\"; _m=\"$3\"; _c=\"$4\"; _term=\"$5\"\n" +
+            "            _ch=\"$1\"; _host=\"$2\"; _m=\"$3\"; _c=\"$4\"; _term=\"$5\"; _sid=\"$6\"\n" +
             "            mount -o rprivate none / >/dev/null 2>&1 || mount --make-rprivate / >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate / >/dev/null 2>&1 || true\n" +
             "            hostname \"$_host\" >/dev/null 2>&1 || true\n" +
             "            umount -l \"$_ch/proc\" >/dev/null 2>&1 || true\n" +
             "            mount -t proc proc \"$_ch/proc\" >/dev/null 2>&1 || true\n" +
             "            if [ \"$_m\" = \"exec\" ]; then\n" +
-            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /bin/bash -lc \"$_c\"\n" +
+            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /bin/bash -lc \"$_c\"\n" +
             "            elif [ -t 0 ] && [ -x \"$_ch/usr/bin/setsid\" ]; then\n" +
-            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /usr/bin/setsid -w -c /bin/bash -lc \"cd /root 2>/dev/null || true; exec /bin/bash -l\"\n" +
+            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /usr/bin/setsid -w -c /bin/bash -lc \"cd /root 2>/dev/null || true; exec /bin/bash -l\"\n" +
             "            else\n" +
-            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /bin/bash -lc \"cd /root 2>/dev/null || true; exec /bin/bash -l\"\n" +
+            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /bin/bash -lc \"cd /root 2>/dev/null || true; exec /bin/bash -l\"\n" +
             "            fi\n" +
-            "        ' _ \"$CHROOT\" \"$CONTAINER_HOST\" \"$_mode\" \"$_cmd\" \"${TERM:-xterm-256color}\"\n" +
+            "        ' _ \"$CHROOT\" \"$CONTAINER_HOST\" \"$_mode\" \"$_cmd\" \"${TERM:-xterm-256color}\" \"$SESSION_ID\"\n" +
             "        return $?\n" +
             "    fi\n" +
             "    if [ \"$_mode\" = \"exec\" ]; then\n" +
-            "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" \\\n" +
+            "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
             "            chroot \"$CHROOT\" /bin/bash -lc \"$_cmd\"\n" +
-            "    elif [ -t 0 ] && command -v setsid >/dev/null 2>&1; then\n" +
-            "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" \\\n" +
+            "    elif [ -t 0 ] && ( [ -x \"$CHROOT/usr/bin/setsid\" ] || command -v setsid >/dev/null 2>&1 ); then\n" +
+            "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
             "            chroot \"$CHROOT\" setsid -w -c /bin/bash -l\n" +
             "    else\n" +
-            "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" \\\n" +
+            "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
             "            chroot \"$CHROOT\" /bin/bash -l\n" +
             "    fi\n" +
@@ -671,25 +665,34 @@ public final class RootContainerManager {
             "        ;;\n" +
             "    status)\n" +
             "        _active=$(count_live_sessions)\n" +
+            "        _pcount=$(count_chroot_procs)\n" +
             "        if is_mounted \"$CHROOT/proc\" || ( [ \"$IS_IMAGE\" -eq 1 ] && is_mounted \"$CHROOT\" ); then\n" +
             "            _ld=$(find_loop_for_image 2>/dev/null || true)\n" +
-            "            echo \"Container $CONTAINER_ID mounted ($CHROOT) - $_active active session(s) ${_ld:+loop=$_ld}\"\n" +
+            "            echo \"Container $CONTAINER_ID mounted ($CHROOT) - $_active active session(s), $_pcount process(es) ${_ld:+loop=$_ld}\"\n" +
             "        else\n" +
-            "            echo \"Container $CONTAINER_ID stopped ($CHROOT)\"\n" +
+            "            echo \"Container $CONTAINER_ID stopped ($CHROOT) - $_pcount process(es)\"\n" +
             "        fi\n" +
             "        exit 0\n" +
             "        ;;\n" +
+            "    procs)\n" +
+            "        list_chroot_procs\n" +
+            "        exit 0\n" +
+            "        ;;\n" +
+            "    cleanup)\n" +
+            "        cleanup_orphans\n" +
+            "        echo \"REAPED=$LAST_REAPED_COUNT\"\n" +
+            "        exit 0\n" +
+            "        ;;\n" +
             "    stop|umount)\n" +
-            "        rm -rf \"$SESSION_DIR\" 2>/dev/null || true\n" +
-            "        umount_chroot\n" +
+            "        clear_session_files\n" +
+            "        umount_chroot force\n" +
             "        echo \"Unmounted container $CONTAINER_ID ($CHROOT)\"\n" +
             "        exit 0\n" +
             "        ;;\n" +
             "    exec)\n" +
             "        shift\n" +
             "        mount_chroot || exit 1\n" +
-            "        mkdir -p \"$SESSION_DIR\" 2>/dev/null || true\n" +
-            "        : > \"$SESSION_DIR/$$\" 2>/dev/null || true\n" +
+            "        register_session\n" +
             "        trap cleanup_session EXIT HUP INT TERM\n" +
             "        if [ \"$#\" -eq 1 ]; then\n" +
             "            _EXEC_CMD=\"$1\"\n" +
@@ -704,8 +707,7 @@ public final class RootContainerManager {
             "esac\n" +
             "\n" +
             "mount_chroot || exit 1\n" +
-            "mkdir -p \"$SESSION_DIR\" 2>/dev/null || true\n" +
-            ": > \"$SESSION_DIR/$$\" 2>/dev/null || true\n" +
+            "register_session\n" +
             "trap cleanup_session EXIT HUP INT TERM\n" +
             "RC=0\n" +
             "enter_container_cmd shell '' || RC=$?\n" +
@@ -946,20 +948,33 @@ public final class RootContainerManager {
         }
         String qChroot = ChrootManager.shellQuote(spec.rootfsPath);
         String qScript = ChrootManager.shellQuote(spec.entryScriptPath);
+        String sessionDir = spec.isDefaultLegacy
+            ? ("/data/local/debian".equals(spec.rootfsPath)
+                ? "/dev/chroot_sessions"
+                : "/dev/chroot_sessions/" + spec.rootfsPath.replaceAll("[^A-Za-z0-9._-]", "_"))
+            : ("/dev/chroot_sessions/dt_" + spec.id);
         StringBuilder sb = new StringBuilder();
         sb.append("CH=").append(qChroot).append('\n');
+        sb.append("CHROOT=\"$CH\"\n");
+        sb.append("CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n");
+        sb.append("SESSION_DIR=").append(ChrootManager.shellQuote(sessionDir)).append('\n');
+        sb.append("SESSION_ID=''\n");
+        sb.append("LAST_REAPED_COUNT=0\n");
         sb.append("SC=").append(qScript).append('\n');
+        sb.append(ChrootManager.buildChrootProcessHelpersSnippet());
         sb.append("if [ -x \"$SC\" ]; then \"$SC\" umount 2>/dev/null || true; fi\n");
+        sb.append("clear_session_files\n");
+        sb.append("stop_all_chroot_procs\n");
         sb.append("for _sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n");
         sb.append("  _t=\"$CH/$_sub\"\n");
-        sb.append("  if grep -qs \" $_t \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then\n");
+        sb.append("  if grep -Fq \" $_t \" /proc/mounts 2>/dev/null; then\n");
         sb.append("    umount \"$_t\" 2>/dev/null || umount -l \"$_t\" 2>/dev/null || true\n");
         sb.append("  fi\n");
         sb.append("done\n");
         if (spec.isImageContainer()) {
             String qImg = ChrootManager.shellQuote(spec.imagePath);
             sb.append("IMG=").append(qImg).append('\n');
-            sb.append("if grep -qs \" $CH \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then\n");
+            sb.append("if grep -Fq \" $CH \" /proc/mounts 2>/dev/null; then\n");
             sb.append("  sync 2>/dev/null || true\n");
             sb.append("  umount \"$CH\" 2>/dev/null || umount -l \"$CH\" 2>/dev/null || true\n");
             sb.append("fi\n");
@@ -1237,11 +1252,18 @@ public final class RootContainerManager {
         }
         String suBin = ChrootManager.resolveWorkingSuPath();
         String script = buildInspectContainersCommand(specs);
-        ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, false, script, 18);
+        ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, true, script, 18);
         if (!res.isOk()) {
             return parseInspectContainersOutput("", specs);
         }
         return parseInspectContainersOutput(res.stdout, specs);
+    }
+
+    public static ChrootManager.ExecResult cleanupContainerOrphans(ContainerSpec spec) {
+        if (spec == null) {
+            return new ChrootManager.ExecResult(-1, "", AppI18n.tr("ContainerSpec nulo", "Null ContainerSpec"));
+        }
+        return ChrootManager.cleanupChrootOrphans(spec.rootfsPath, spec.entryScriptPath);
     }
 
     public static ChrootManager.ExecResult ensureContainerMounted(ContainerSpec spec) {
