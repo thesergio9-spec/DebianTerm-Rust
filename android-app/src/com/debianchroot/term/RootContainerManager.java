@@ -569,7 +569,25 @@ public final class RootContainerManager {
             "    fi\n" +
             "}\n" +
             "\n" +
+            "cleanup_orphans() {\n" +
+            "    for _p in /proc/[0-9]*; do\n" +
+            "        [ -r \"$_p/cmdline\" ] || continue\n" +
+            "        _pid=${_p#/proc/}\n" +
+            "        [ \"$_pid\" = \"$$\" ] && continue\n" +
+            "        _root=$(readlink \"$_p/root\" 2>/dev/null)\n" +
+            "        case \"$_root\" in\n" +
+            "            \"$CHROOT\"|\"$CHROOT\"/*) ;;\n" +
+            "            *) continue ;;\n" +
+            "        esac\n" +
+            "        _cmd=$(tr '\\000' ' ' < \"$_p/cmdline\" 2>/dev/null)\n" +
+            "        case \"$_cmd\" in\n" +
+            "            *opencode-pty*daemon*) kill -9 \"$_pid\" 2>/dev/null || true ;;\n" +
+            "        esac\n" +
+            "    done\n" +
+            "}\n" +
+            "\n" +
             "umount_chroot() {\n" +
+            "    cleanup_orphans\n" +
             "    for _sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n" +
             "        _tgt=\"$CHROOT/$_sub\"\n" +
             "        if is_mounted \"$_tgt\"; then\n" +

@@ -683,7 +683,26 @@ public final class ChrootManager {
             "    fi\n" +
             "}\n" +
             "\n" +
+            "cleanup_orphans() {\n" +
+            "    local _p _pid _root _cmd\n" +
+            "    for _p in /proc/[0-9]*; do\n" +
+            "        [ -r \"$_p/cmdline\" ] || continue\n" +
+            "        _pid=${_p#/proc/}\n" +
+            "        [ \"$_pid\" = \"$$\" ] && continue\n" +
+            "        _root=$(readlink \"$_p/root\" 2>/dev/null)\n" +
+            "        case \"$_root\" in\n" +
+            "            \"$CHROOT\"|\"$CHROOT\"/*) ;;\n" +
+            "            *) continue ;;\n" +
+            "        esac\n" +
+            "        _cmd=$(tr '\\000' ' ' < \"$_p/cmdline\" 2>/dev/null)\n" +
+            "        case \"$_cmd\" in\n" +
+            "            *opencode-pty*daemon*) kill -9 \"$_pid\" 2>/dev/null || true ;;\n" +
+            "        esac\n" +
+            "    done\n" +
+            "}\n" +
+            "\n" +
             "umount_chroot() {\n" +
+            "    cleanup_orphans\n" +
             "    for sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n" +
             "        local tgt=\"$CHROOT/$sub\"\n" +
             "        if is_mounted \"$tgt\"; then\n" +
