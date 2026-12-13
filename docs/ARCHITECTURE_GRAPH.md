@@ -1,7 +1,7 @@
 # DebianTerm — Grafo de arquitectura y revisión
 
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
-- **Commit base:** `492a07e` — *Release v2.5.7-rust*; fixes en `07d73dc`, `6e1bbd3`, `78ac81f` y release **v2.5.8-rust**
+- **Commit base:** `492a07e` — *Release v2.5.7-rust*; fixes en `07d73dc`, `6e1bbd3`, `78ac81f` y releases **v2.5.8-rust** / **v2.5.9-rust**
 - **Fecha:** 2026-12-12
 - **Tamaño:** 52 archivos Java (33.671 LOC) + 43 archivos Rust (~10,5k LOC)
 - **Grafo graphify:** 3.164 nodos · 9.127 aristas · 110 comunidades · **0 ciclos de imports**
