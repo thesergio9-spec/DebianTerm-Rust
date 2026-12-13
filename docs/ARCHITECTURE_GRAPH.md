@@ -3,7 +3,7 @@
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
 - **Commit base:** `492a07e` — *Release v2.5.7-rust*; fixes en `07d73dc`, `6e1bbd3` y `78ac81f`
 - **Fecha:** 2026-12-12
-- **Tamaño:** 52 archivos Java (33.671 LOC) + 42 archivos Rust (10.423 LOC)
+- **Tamaño:** 52 archivos Java (33.671 LOC) + 43 archivos Rust (~10,5k LOC)
 - **Grafo graphify:** 3.164 nodos · 9.127 aristas · 110 comunidades · **0 ciclos de imports**
 - **Frescura:** reconstruido sobre HEAD el 2026-12-12
 
@@ -262,6 +262,16 @@ al script instalado en el teléfono, con respaldo
 | **P5** | `targetSdk=28` | `AndroidManifest.xml` | **📄 Documentado** abajo |
 | **P6** | Cobertura incompleta del grafo | 29 archivos sin clasificar: 12 `.so`, 10 `.xml`, 3 sin extensión | **Parcial**: nodos externos en el grafo curado |
 | **P7** | Valores por defecto que calientan el equipo | `auto_wakelock=true`, `auto_enter_terminal=true` | **Pendiente**: opt-in / aviso en UI |
+| **P8** | Spin del daemon PTY **activo** (upstream) | `opencode-pty 0.6.0` (PID 7663 al 99%; el shell de la sesión dejó de responder) | **Mitigado**: reiniciar OpenCode; actualizar upstream |
+
+### P8 — spin del daemon PTY activo
+
+Además del huérfano, se observó que un `opencode-pty` **activo** también puede
+entrar en bucle al 100%: el shell de la sesión empieza a dar timeout y la CPU
+sube. Matar ese daemon hace que OpenCode arranque uno nuevo sano
+(PID 18835, 0,3% CPU). Es un bug de `opencode-pty 0.6.0`; la mitigación inmediata
+es reiniciar OpenCode, y la definitiva actualizar esa dependencia.
+
 
 ### Nota sobre `targetSdk=28`
 
