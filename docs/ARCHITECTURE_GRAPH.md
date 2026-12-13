@@ -1,11 +1,11 @@
 # DebianTerm — Grafo de arquitectura y revisión
 
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
-- **Commit revisado:** `492a07e` — *Release v2.5.7-rust*
+- **Commit base:** `492a07e` — *Release v2.5.7-rust*; fixes en `07d73dc`, `6e1bbd3` y `78ac81f`
 - **Fecha:** 2026-12-12
 - **Tamaño:** 52 archivos Java (33.671 LOC) + 42 archivos Rust (10.423 LOC)
-- **Grafo graphify:** 3.162 nodos · 9.124 aristas · 105 comunidades · **0 ciclos de imports**
-- **Frescura:** actualizado el 2026-12-12 después de los fixes (HEAD `492a07e` + cambios locales)
+- **Grafo graphify:** 3.164 nodos · 9.127 aristas · 110 comunidades · **0 ciclos de imports**
+- **Frescura:** reconstruido sobre HEAD el 2026-12-12
 
 ---
 
@@ -283,7 +283,7 @@ y las restricciones de procesos en segundo plano de Android 14/15.
 
 ### Estado del grafo graphify
 
-- 3.162 nodos · 9.124 aristas · 105 comunidades (48 mostradas).
+- 3.164 nodos · 9.127 aristas · 110 comunidades (46 mostradas).
 - 87% aristas EXTRACTED · 13% INFERRED (confianza media 0.85).
 - **0 ciclos de imports** (antes había 4 en `rfb`).
 - Nodos dios: `MainActivity` (255), `TerminalEmulator` (139), `LorieView` (108),
