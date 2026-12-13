@@ -259,8 +259,8 @@ public final class VerifyAll {
         check(script.contains("trap cleanup_session EXIT HUP INT TERM"), "Entry script must trap EXIT HUP INT TERM");
         check(script.contains("umount_chroot"), "Entry script must call umount_chroot");
         check(script.contains("cleanup_orphans"), "Entry script must define cleanup_orphans");
-        check(script.contains("*opencode-pty*daemon*"),
-            "Entry script must reap orphaned opencode-pty daemons");
+        check(script.contains("/comm") && script.contains("opencode-pty"),
+            "Entry script must match the opencode-pty executable via /proc/PID/comm");
         int umountIdx = script.indexOf("umount_chroot()");
         check(umountIdx >= 0 && script.indexOf("cleanup_orphans", umountIdx) > umountIdx,
             "umount_chroot must call cleanup_orphans before unmounting");
@@ -2861,8 +2861,9 @@ public final class VerifyAll {
             && scripts[0].contains("losetup -d")
             && scripts[0].contains("mount)"),
             "IMG entry script missing namespaces, rprivate, SELinux label, mount, or losetup cleanup");
-        check(scripts[0].contains("cleanup_orphans") && scripts[0].contains("*opencode-pty*daemon*"),
-            "Container entry script must reap orphaned opencode-pty daemons");
+        check(scripts[0].contains("cleanup_orphans") && scripts[0].contains("/comm")
+            && scripts[0].contains("opencode-pty"),
+            "Container entry script must match the opencode-pty executable via /proc/PID/comm");
         check(scripts[12].contains("grep -Fq \"$CH/\" /proc/mounts")
             && scripts[12].contains("rm -rf \"$BASE\""),
             "Delete command must guard against active mounts before rm -rf");

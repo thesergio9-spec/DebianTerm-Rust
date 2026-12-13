@@ -579,10 +579,9 @@ public final class RootContainerManager {
             "            \"$CHROOT\"|\"$CHROOT\"/*) ;;\n" +
             "            *) continue ;;\n" +
             "        esac\n" +
-            "        _cmd=$(tr '\\000' ' ' < \"$_p/cmdline\" 2>/dev/null)\n" +
-            "        case \"$_cmd\" in\n" +
-            "            *opencode-pty*daemon*) kill -9 \"$_pid\" 2>/dev/null || true ;;\n" +
-            "        esac\n" +
+            "        _comm=$(cat \"$_p/comm\" 2>/dev/null)\n" +
+            "        [ \"$_comm\" = \"opencode-pty\" ] || continue\n" +
+            "        kill -9 \"$_pid\" 2>/dev/null || true\n" +
             "    done\n" +
             "}\n" +
             "\n" +

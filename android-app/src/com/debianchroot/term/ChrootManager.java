@@ -684,7 +684,7 @@ public final class ChrootManager {
             "}\n" +
             "\n" +
             "cleanup_orphans() {\n" +
-            "    local _p _pid _root _cmd\n" +
+            "    local _p _pid _root _comm\n" +
             "    for _p in /proc/[0-9]*; do\n" +
             "        [ -r \"$_p/cmdline\" ] || continue\n" +
             "        _pid=${_p#/proc/}\n" +
@@ -694,10 +694,9 @@ public final class ChrootManager {
             "            \"$CHROOT\"|\"$CHROOT\"/*) ;;\n" +
             "            *) continue ;;\n" +
             "        esac\n" +
-            "        _cmd=$(tr '\\000' ' ' < \"$_p/cmdline\" 2>/dev/null)\n" +
-            "        case \"$_cmd\" in\n" +
-            "            *opencode-pty*daemon*) kill -9 \"$_pid\" 2>/dev/null || true ;;\n" +
-            "        esac\n" +
+            "        _comm=$(cat \"$_p/comm\" 2>/dev/null)\n" +
+            "        [ \"$_comm\" = \"opencode-pty\" ] || continue\n" +
+            "        kill -9 \"$_pid\" 2>/dev/null || true\n" +
             "    done\n" +
             "}\n" +
             "\n" +
