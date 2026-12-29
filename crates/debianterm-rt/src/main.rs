@@ -3,6 +3,7 @@
 mod inspect;
 mod procfs;
 mod reap;
+mod services;
 
 use std::env;
 use std::process::ExitCode;
@@ -11,6 +12,7 @@ use inspect::{run_inspect, run_inspect_all, InspectArgs};
 use reap::{
     run_cleanup, run_kill_pid, run_kill_tree, run_procs, run_session_exit, SessionExitArgs,
 };
+use services::run_services;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
         "kill" => parse_and_run_kill(&args[1..]),
         "session-exit" => parse_and_run_session_exit(&args[1..]),
         "kill-tree" => parse_and_run_kill_tree(&args[1..]),
+        "services" => parse_and_run_services(&args[1..]),
         _ => {
             eprintln!("Unknown subcommand: {cmd}");
             print_usage();
@@ -212,6 +215,26 @@ fn parse_and_run_kill_tree(args: &[String]) -> i32 {
     run_kill_tree(&pids, grace_ms)
 }
 
+fn parse_and_run_services(args: &[String]) -> i32 {
+    let mut chroot = "/data/local/debian".to_string();
+    let mut session_dir: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--chroot" if i + 1 < args.len() => {
+                chroot = args[i + 1].clone();
+                i += 2;
+            }
+            "--session-dir" if i + 1 < args.len() => {
+                session_dir = Some(args[i + 1].clone());
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    run_services(&chroot, session_dir.as_deref())
+}
+
 fn print_usage() {
     eprintln!(
         "debianterm-rt {VERSION}\n\
@@ -223,6 +246,7 @@ fn print_usage() {
            debianterm-rt cleanup --chroot <path> [--session-dir <path>]\n\
            debianterm-rt kill --chroot <path> --pid <pid>\n\
            debianterm-rt session-exit --chroot <path> [--session-dir <dir>] [--session-id <sid>] [--owner-pid <pid>] [--kill-all] [--no-stale-ns]\n\
-           debianterm-rt kill-tree --pids <p1,p2,...> [--grace-ms <ms>]"
+           debianterm-rt kill-tree --pids <p1,p2,...> [--grace-ms <ms>]\n\
+           debianterm-rt services --chroot <path> [--session-dir <path>]"
     );
 }

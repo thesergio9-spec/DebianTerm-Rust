@@ -448,6 +448,16 @@ public final class ProotManager {
         String rootfsPath,
         boolean disableSeccomp
     ) {
+        return generateProotLauncherScript(nativeLibDir, filesDir, rootfsPath, disableSeccomp, null);
+    }
+
+    public static String generateProotLauncherScript(
+        String nativeLibDir,
+        String filesDir,
+        String rootfsPath,
+        boolean disableSeccomp,
+        List<SpaceBindMount> customMounts
+    ) {
         String cleanLib = trimTrailingSlashes(nativeLibDir);
         String cleanFiles = trimTrailingSlashes(filesDir);
         String cleanRootfs = trimTrailingSlashes(rootfsPath);
@@ -509,6 +519,11 @@ public final class ProotManager {
         sb.append("    fi\n");
         sb.append("done\n\n");
 
+        String customBindSnippet = SpaceBindMount.buildProotBindSnippet(customMounts);
+        if (!customBindSnippet.isEmpty()) {
+            sb.append(customBindSnippet);
+        }
+
         sb.append("_GUEST_SH='/bin/bash'\n");
         sb.append("_GUEST_LOGIN='--login'\n");
         sb.append("_GUEST_C='-lc'\n");
@@ -557,6 +572,16 @@ public final class ProotManager {
         File script,
         boolean disableSeccomp
     ) throws IOException {
+        return installLauncherScript(context, rootfsDir, script, disableSeccomp, null);
+    }
+
+    public static File installLauncherScript(
+        Context context,
+        File rootfsDir,
+        File script,
+        boolean disableSeccomp,
+        List<SpaceBindMount> customMounts
+    ) throws IOException {
         File parent = script.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw new IOException(AppI18n.tr("No se pudo crear directorio para el script PRoot: ", "Could not create directory for PRoot script: ") + parent);
@@ -565,7 +590,8 @@ public final class ProotManager {
             context.getApplicationInfo().nativeLibraryDir,
             context.getFilesDir().getAbsolutePath(),
             rootfsDir.getAbsolutePath(),
-            disableSeccomp
+            disableSeccomp,
+            customMounts
         );
         if (script.isFile() && script.canExecute()) {
             String existing = readSmallFile(script, 32768);

@@ -349,13 +349,20 @@ public final class DebianTermService extends Service {
         RootContainerManager.ContainerSpec spec,
         TerminalSessionClient client
     ) {
+        TerminalSettings settings = new TerminalSettings(this);
         if (spec == null || spec.isDefaultLegacy) {
-            String cp = (spec != null) ? spec.rootfsPath : new TerminalSettings(this).getChrootPath();
-            String sp = (spec != null) ? spec.entryScriptPath : new TerminalSettings(this).getEntryScriptPath();
-            ChrootManager.upgradeGeneratedEntryScriptIfOutdatedAsync(cp, sp);
+            String cp = (spec != null) ? spec.rootfsPath : settings.getChrootPath();
+            String sp = (spec != null) ? spec.entryScriptPath : settings.getEntryScriptPath();
+            String sKey = SpaceBindMount.spaceKey(true, RootContainerManager.DEFAULT_LEGACY_ID);
+            ChrootManager.upgradeGeneratedEntryScriptIfOutdatedAsync(cp, sp, settings.getSpaceBindMounts(sKey));
+            SpaceServiceManager.triggerAutostartServicesAsync(
+                cp, "/data/local/debian".equals(cp) ? "/dev/chroot_sessions" : "", settings.getSpaceAutostartServices(sKey));
             return createDebianSession(cp, sp, client);
         }
-        RootContainerManager.upgradeManagedContainerScriptIfOutdatedAsync(spec);
+        String sKey = SpaceBindMount.spaceKey(true, spec.id);
+        RootContainerManager.upgradeManagedContainerScriptIfOutdatedAsync(spec, settings.getSpaceBindMounts(sKey));
+        SpaceServiceManager.triggerAutostartServicesAsync(
+            spec.rootfsPath, "/dev/chroot_sessions/dt_" + spec.id, settings.getSpaceAutostartServices(sKey));
         String tag = spec.isImageContainer() ? "IMG" : "Root";
         String label = spec.name + " (" + tag + ") #";
         return createDebianSessionWithLabel(spec.rootfsPath, spec.entryScriptPath, label, client);
@@ -440,8 +447,10 @@ public final class DebianTermService extends Service {
             prootLabel = eff.name + " (PRoot) #";
         }
         try {
-            boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
-            script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
+            TerminalSettings ts = new TerminalSettings(this);
+            boolean noSeccomp = ts.isProotDisableSeccomp();
+            java.util.List<SpaceBindMount> customMounts = ts.getSpaceBindMounts(SpaceBindMount.spaceKey(false, eff.id));
+            script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp, customMounts);
             ProotManager.ensureStorageLinksIfMissing(rootfs);
         } catch (java.io.IOException e) {
             String errCmd = "echo " + ChrootManager.shellQuote(

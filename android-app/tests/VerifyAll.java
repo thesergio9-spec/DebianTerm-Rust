@@ -14,6 +14,8 @@ import com.debianchroot.term.ProotSpaceManager;
 import com.debianchroot.term.RfbClient;
 import com.debianchroot.term.RootContainerManager;
 import com.debianchroot.term.SnippetManager;
+import com.debianchroot.term.SpaceBindMount;
+import com.debianchroot.term.SpaceServiceManager;
 import com.debianchroot.term.SystemRequirements;
 import com.debianchroot.term.TarExtractor;
 import com.debianchroot.term.TerminalSearch;
@@ -179,7 +181,8 @@ public final class VerifyAll {
         testBilingualLocalizationContract();
         testChrootLifecycleHardeningAndOrphanReaping();
         testNativeRuntimeHelperAndMultiDistroCatalog();
-        System.out.println("ALL 41 VERIFICATION TESTS PASSED.");
+        testCustomBindMountsAndSpaceServicesContract();
+        System.out.println("ALL 42 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -1493,8 +1496,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"2.6.0\""),
-            "AndroidManifest must bump versionCode=27 / versionName=2.6.0");
+        check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"2.7.0\""),
+            "AndroidManifest must bump versionCode=28 / versionName=2.7.0");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3446,7 +3449,7 @@ public final class VerifyAll {
             Process verProc = new ProcessBuilder(rtArm64.toAbsolutePath().toString(), "version")
                 .redirectErrorStream(true).start();
             String verOut = readAllUtf8(verProc.getInputStream()).trim();
-            check(verProc.waitFor() == 0 && verOut.startsWith("debianterm-rt 2.6.0"),
+            check(verProc.waitFor() == 0 && verOut.startsWith("debianterm-rt 2.7.0"),
                 "libdebianterm_rt.so version output unexpected: " + verOut);
         }
 
@@ -3597,6 +3600,104 @@ public final class VerifyAll {
         }
 
         System.out.println("[PASS] Test 41: Native Rust runtime helper (libdebianterm_rt.so), live RAM/process telemetry & Multi-Distro catalog");
+    }
+
+    private static void testCustomBindMountsAndSpaceServicesContract() throws Exception {
+        // 1. SpaceBindMount validation & safety guards
+        check(SpaceBindMount.validate("/sdcard/Documents", "/mnt/docs") == null,
+            "Valid custom bind mount should pass validation");
+        check(SpaceBindMount.validate("/sdcard/../etc", "/mnt/x") != null,
+            "Traversal in host path must be rejected");
+        check(SpaceBindMount.validate("/system", "/mnt/sys") != null
+            && SpaceBindMount.validate("/", "/mnt/root") != null
+            && SpaceBindMount.validate("/sdcard/ok", "/etc") != null
+            && SpaceBindMount.validate("/sdcard/ok", "/usr") != null
+            && SpaceBindMount.validate("/sdcard/bad;id", "/mnt/x") != null,
+            "Protected system roots and shell metacharacters must be rejected");
+
+        java.util.List<SpaceBindMount> mounts = java.util.Arrays.asList(
+            new SpaceBindMount("/sdcard/Documents", "/mnt/docs", false, true),
+            new SpaceBindMount("/sdcard/DCIM", "/mnt/dcim", true, true),
+            new SpaceBindMount("/sdcard/Music", "/mnt/music", true, false)
+        );
+        String ser = SpaceBindMount.serializeList(mounts);
+        java.util.List<SpaceBindMount> roundTrip = SpaceBindMount.deserializeList(ser);
+        check(roundTrip.size() == 3
+            && "/sdcard/Documents".equals(roundTrip.get(0).hostPath) && !roundTrip.get(0).readOnly && roundTrip.get(0).enabled
+            && "/mnt/dcim".equals(roundTrip.get(1).guestPath) && roundTrip.get(1).readOnly && roundTrip.get(1).enabled
+            && !roundTrip.get(2).enabled,
+            "SpaceBindMount serialization round-trip mismatch");
+
+        // 2. Root chroot, Root container & PRoot script generation with custom bind mounts + sh -n
+        String rootWithMounts = ChrootManager.generateEntryScript("/data/local/debian", roundTrip);
+        check(rootWithMounts.contains("/sdcard/Documents") && rootWithMounts.contains("/mnt/docs")
+            && rootWithMounts.contains("remount,ro,bind") && !rootWithMounts.contains("/mnt/music"),
+            "Root entry script must include enabled RW/RO custom bind mounts and skip disabled ones");
+
+        RootContainerManager.ContainerSpec cnt = RootContainerManager.ContainerSpec.createManaged(
+            "devbox", "Dev Box", RootContainerManager.TYPE_IMG, ChrootInstaller.DISTRO_UBUNTU_24, 8192, true);
+        String cntWithMounts = RootContainerManager.buildContainerEntryScript(cnt, roundTrip);
+        check(cntWithMounts.contains("/mnt/docs") && cntWithMounts.contains("remount,ro,bind"),
+            "Container entry script must include enabled custom bind mounts");
+
+        String prootWithMounts = ProotManager.generateProotLauncherScript(
+            "/data/app/com.debianchroot.term/lib/arm64",
+            "/data/user/0/com.debianchroot.term/files",
+            "/data/user/0/com.debianchroot.term/files/debian12-proot",
+            false, roundTrip);
+        check(prootWithMounts.contains("--bind='/sdcard/Documents:/mnt/docs'")
+            && prootWithMounts.contains("--bind='/sdcard/DCIM:/mnt/dcim'")
+            && !prootWithMounts.contains("/mnt/music"),
+            "PRoot launcher script must include enabled custom bind mounts");
+
+        String liveMnt = SpaceBindMount.buildLiveMountCommand("/data/local/debian", roundTrip.get(1));
+        String liveUmnt = SpaceBindMount.buildLiveUmountCommand("/data/local/debian", roundTrip.get(1));
+        shSyntaxCheck("root-custom-binds", rootWithMounts);
+        shSyntaxCheck("cnt-custom-binds", cntWithMounts);
+        shSyntaxCheck("proot-custom-binds", prootWithMounts);
+        shSyntaxCheck("live-bind-mount", liveMnt);
+        shSyntaxCheck("live-bind-umount", liveUmnt);
+
+        // 3. SpaceServiceManager parser, autostart persistence & shell generation
+        java.util.Set<String> auto = SpaceServiceManager.deserializeAutostartSet("sshd, tailscaled, unknown_svc");
+        check(auto.size() == 2 && auto.contains("sshd") && auto.contains("tailscaled"),
+            "Autostart deserialization must keep only known service IDs");
+        check(SpaceServiceManager.serializeAutostartSet(auto).contains("sshd"),
+            "Autostart serialization failed");
+
+        String mockSvcOut =
+            "SVC=sshd|1|1|7488|1|4112\n" +
+            "SVC=tailscaled|1|1|7490|1|51736\n" +
+            "SVC=nginx|1|0|0|0|0\n" +
+            "SVC=php-fpm|1|1|7776|11|1250000\n" +
+            "SVC=dockerd|0|0|0|0|0\n" +
+            "CUSTOM_SVC=my-bot.sh|/root/.debianterm/services.d/my-bot.sh\n" +
+            "TOTAL_SERVICES=4|3|1305848\n";
+        SpaceServiceManager.ServiceScanResult sres = SpaceServiceManager.parseServicesOutput(mockSvcOut, auto, true);
+        check(sres.usedNativeRuntime && sres.installedCount == 4 && sres.runningCount == 3
+            && sres.totalRssKb == 1305848L && sres.customScripts.size() == 1
+            && sres.services.get(0).running && sres.services.get(0).autostart,
+            "SpaceServiceManager.parseServicesOutput mismatch");
+
+        boolean rejectedUnknown = false;
+        try {
+            SpaceServiceManager.buildStartServiceCommand("/data/local/debian", "evil;rm");
+        } catch (IllegalArgumentException expected) {
+            rejectedUnknown = true;
+        }
+        check(rejectedUnknown, "SpaceServiceManager must reject unknown service IDs");
+
+        shSyntaxCheck("svc-posix-inspect", SpaceServiceManager.buildPosixInspectServicesCommand("/data/local/debian"));
+        for (SpaceServiceManager.ServiceMeta meta : SpaceServiceManager.CATALOG) {
+            String startCmd = SpaceServiceManager.buildStartServiceCommand("/data/local/debian", meta.id);
+            String stopCmd = SpaceServiceManager.buildStopServiceCommand("/data/local/debian", meta.id, 12345);
+            check(startCmd.contains("DEBIANTERM_KEEP_ALIVE=1"),
+                "Service start command must set DEBIANTERM_KEEP_ALIVE=1 for " + meta.id);
+            shSyntaxCheck("svc-start-" + meta.id, startCmd);
+            shSyntaxCheck("svc-stop-" + meta.id, stopCmd);
+        }
+
+        System.out.println("[PASS] Test 42: Custom bind mounts (Root+PRoot RW/RO) & Per-space services/autostart manager (sh -n)");
     }
 
     private static String fetchText(String urlStr) throws Exception {

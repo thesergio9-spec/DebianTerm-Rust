@@ -48,6 +48,8 @@ public final class TerminalSettings {
     private static final String KEY_ACTIVE_ROOT_CONTAINER_ID = "active_root_container_id";
     private static final String KEY_PROOT_SPACES_V1 = "proot_spaces_v1";
     private static final String KEY_ACTIVE_PROOT_SPACE_ID = "active_proot_space_id";
+    private static final String KEY_SPACE_BIND_MOUNTS_PREFIX = "space_bind_mounts_v1_";
+    private static final String KEY_SPACE_AUTOSTART_SERVICES_PREFIX = "space_autostart_services_v1_";
 
     public static final String MODE_ROOT = "root";
     public static final String MODE_PROOT = "proot";
@@ -496,6 +498,43 @@ public final class TerminalSettings {
         saveCustomProotSpaces(kept);
         if (spaceId.equals(getActiveProotSpaceId())) {
             setActiveProotSpaceId(ProotSpaceManager.DEFAULT_LEGACY_ID);
+        }
+        mPrefs.edit().remove(KEY_SPACE_BIND_MOUNTS_PREFIX + SpaceBindMount.spaceKey(false, spaceId)).apply();
+    }
+
+    public java.util.List<SpaceBindMount> getSpaceBindMounts(String spaceKey) {
+        if (spaceKey == null || spaceKey.trim().isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        String raw = mPrefs.getString(KEY_SPACE_BIND_MOUNTS_PREFIX + spaceKey.trim(), "");
+        return SpaceBindMount.deserializeList(raw);
+    }
+
+    public void setSpaceBindMounts(String spaceKey, java.util.List<SpaceBindMount> mounts) {
+        if (spaceKey == null || spaceKey.trim().isEmpty()) return;
+        String serialized = SpaceBindMount.serializeList(mounts);
+        if (serialized.isEmpty()) {
+            mPrefs.edit().remove(KEY_SPACE_BIND_MOUNTS_PREFIX + spaceKey.trim()).apply();
+        } else {
+            mPrefs.edit().putString(KEY_SPACE_BIND_MOUNTS_PREFIX + spaceKey.trim(), serialized).apply();
+        }
+    }
+
+    public java.util.Set<String> getSpaceAutostartServices(String spaceKey) {
+        if (spaceKey == null || spaceKey.trim().isEmpty()) {
+            return java.util.Collections.emptySet();
+        }
+        String raw = mPrefs.getString(KEY_SPACE_AUTOSTART_SERVICES_PREFIX + spaceKey.trim(), "");
+        return SpaceServiceManager.deserializeAutostartSet(raw);
+    }
+
+    public void setSpaceAutostartServices(String spaceKey, java.util.Collection<String> serviceIds) {
+        if (spaceKey == null || spaceKey.trim().isEmpty()) return;
+        String serialized = SpaceServiceManager.serializeAutostartSet(serviceIds);
+        if (serialized.isEmpty()) {
+            mPrefs.edit().remove(KEY_SPACE_AUTOSTART_SERVICES_PREFIX + spaceKey.trim()).apply();
+        } else {
+            mPrefs.edit().putString(KEY_SPACE_AUTOSTART_SERVICES_PREFIX + spaceKey.trim(), serialized).apply();
         }
     }
 

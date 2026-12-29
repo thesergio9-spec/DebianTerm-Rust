@@ -207,13 +207,25 @@ pub fn collect_umount_targets(chroot: &str, mounts_raw: &str) -> Vec<String> {
         "sys",
         "tmp",
     ];
+    let prefix = format!("{chroot}/");
     let mut mounted: HashSet<&str> = HashSet::new();
     for line in mounts_raw.lines() {
         if let Some(mp) = line.split_whitespace().nth(1) {
             mounted.insert(mp);
         }
     }
-    let mut out = Vec::new();
+
+    let std_paths: HashSet<String> = ORDER.iter().map(|sub| format!("{chroot}/{sub}")).collect();
+    // Unmount any custom bind mounts under chroot/ first, deepest nested paths first.
+    let mut custom: Vec<String> = mounted
+        .iter()
+        .copied()
+        .filter(|mp| mp.starts_with(&prefix) && !std_paths.contains(*mp))
+        .map(str::to_string)
+        .collect();
+    custom.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+
+    let mut out = custom;
     for sub in ORDER {
         let candidate = format!("{chroot}/{sub}");
         if mounted.contains(candidate.as_str()) {
@@ -406,11 +418,15 @@ mod tests {
                       devpts /data/local/debian/dev/pts devpts rw 0 0\n\
                       tmpfs /data/local/debian/dev/shm tmpfs rw 0 0\n\
                       proc /data/local/debian/proc proc rw 0 0\n\
-                      /dev/fuse /data/local/debian/sdcard fuse rw 0 0\n";
+                      /dev/fuse /data/local/debian/sdcard fuse rw 0 0\n\
+                      /dev/fuse /data/local/debian/mnt/docs fuse rw 0 0\n\
+                      /dev/fuse /data/local/debian/mnt/docs/sub fuse rw 0 0\n";
         let targets = collect_umount_targets("/data/local/debian", mounts);
         assert_eq!(
             targets,
             vec![
+                "/data/local/debian/mnt/docs/sub",
+                "/data/local/debian/mnt/docs",
                 "/data/local/debian/sdcard",
                 "/data/local/debian/dev/shm",
                 "/data/local/debian/dev/pts",

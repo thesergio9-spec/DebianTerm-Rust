@@ -1,10 +1,10 @@
 # DebianTerm — Grafo de arquitectura y revisión
 
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
-- **Commit base:** `v2.6.0-rust` (`versionCode 27`) — runtime nativo Safe Rust estático (`crates/debianterm-rt` → `libdebianterm_rt.so` `arm64-v8a`/`armeabi-v7a`: `inspect`, `inspect-all`, `procs`, `cleanup`, `kill`, `session-exit`, `kill-tree`), inicio/cierre ultrarrápido de sesiones (`# DT-ENTRY-V2`, `session-exit` en `27 ms`, round-trip `204 ms`), telemetría RAM/procesos en vivo + inspector `Procesos y RAM`, y catálogo Multi-Distro (Debian 13/12, Ubuntu 24.04 LTS, Alpine, Arch Linux) para Root y PRoot (2026-12-29)
+- **Commit base:** `v2.7.0-rust` (`versionCode 28`) — Fase 3: Gestor de Servicios y Autoarranque por espacio (`SpaceServiceManager` + `libdebianterm_rt.so services` en `27 ms`), Montajes Bind personalizados RW/RO para Root y PRoot (`SpaceBindMount` + desmontaje dinámico profundo en `session-exit`), y controlador UI modular `SpaceExtrasDialogs` (reduciendo `MainActivity` a `9.122 LOC` / `261` aristas) (2026-12-29)
 - **Fecha:** 2026-12-29
-- **Tamaño:** 52 archivos Java (~35,9k LOC) + 47 archivos Rust (~12,2k LOC)
-- **Grafo graphify:** 3.307 nodos · 9.644 aristas · 115 comunidades · **0 ciclos de imports**
+- **Tamaño:** 55 archivos Java (~37,5k LOC) + 48 archivos Rust (~12,6k LOC)
+- **Grafo graphify:** 3.387 nodos · 10.017 aristas · 123 comunidades · **0 ciclos de imports**
 - **Frescura:** reconstruido con `graphify update .` el 2026-12-29
 
 ---
@@ -15,7 +15,8 @@
 flowchart TB
 
   subgraph UI["Android · UI"]
-    MA["MainActivity<br/>9.236 LOC · 262 aristas"]
+    MA["MainActivity<br/>9.122 LOC · 261 aristas"]
+    SED["SpaceExtrasDialogs<br/>Procesos · Servicios · Bind"]
     TV["TerminalView<br/>+ TerminalRenderer"]
     LORIE["LorieView<br/>X11"]
     VNC["VncCanvasView"]
@@ -36,6 +37,8 @@ flowchart TB
     INST["ChrootInstaller"]
     CM["ChrootManager<br/>genera entry script + execSu"]
     RCM["RootContainerManager"]
+    SSM["SpaceServiceManager<br/>servicios + autoarranque"]
+    SBM["SpaceBindMount<br/>bind mounts Root+PRoot"]
     PM["ProotManager"]
     PSM["ProotSpaceManager"]
     DM["DesktopManager"]
@@ -116,6 +119,14 @@ flowchart TB
   CORE --> TERM
   CLI --> CORE
 
+  MA --> SED
+  SED --> CM
+  SED --> SSM
+  SED --> SBM
+  SSM --> RT
+  CM --> SBM
+  RCM --> SBM
+  PM --> SBM
   CM --> RT
   RCM --> RT
   RT --> CHROOT
@@ -141,7 +152,7 @@ flowchart LR
   CLI["debianterm-cli<br/>parity + bench"]
   JNI["debianterm-jni<br/>cdylib · 44 exports"]
   PTY["debianterm-pty<br/>/dev/ptmx · fork/execve"]
-  RT["debianterm-rt · forbid unsafe<br/>procfs · inspect · reap (musl)"]
+  RT["debianterm-rt · forbid unsafe<br/>procfs · inspect · reap · services (musl)"]
 
   subgraph COREBOX["debianterm-core · forbid unsafe"]
     SIX["sixel<br/>decoder · palette"]
@@ -257,7 +268,7 @@ sequenceDiagram
 | Prioridad | Hallazgo | Evidencia | Estado |
 |---|---|---|---|
 | **P1** | Fuga de procesos y namespaces zombi al cerrar el chroot | `ChrootManager` / `RootContainerManager`; PID 24216 + `opencode serve` / `rea mcp` duplicados | **✅ Endurecido**: limpieza en 3 niveles, `DEBIANTERM_SESSION_ID`, guarda anti-zombi y tests |
-| **P2** | `MainActivity` es un monolito | ~8.580 LOC; nodo dios con 255 aristas | **Pendiente**: extraer controladores |
+| **P2** | `MainActivity` es un monolito | ~9.122 LOC; nodo dios con 261 aristas | **En progreso**: extraídos diálogos de Procesos, Servicios y Bind Mounts a `SpaceExtrasDialogs` (`-124 LOC`) |
 | **P3** | Ciclos de imports en `rfb` | 4 ciclos: `mod ↔ session ↔ protocol ↔ handshake` | **✅ Corregido**: nuevo `rfb/types.rs`; 0 ciclos |
 | **P4** | Doble implementación Java + Rust | `SixelDecoder`, `TarExtractor`, `RfbClient`, `TerminalEmulator` | **Aceptado**: harness de paridad en CI |
 | **P5** | `targetSdk=28` | `AndroidManifest.xml` | **📄 Documentado** abajo |
@@ -288,19 +299,19 @@ y las restricciones de procesos en segundo plano de Android 14/15.
 
 | Cambio | Validación |
 |---|---|
-| Runtime nativo `debianterm-rt` (`libdebianterm_rt.so`), telemetría RAM/procesos, Multi-Distro y optimización inicio/cierre (`# DT-ENTRY-V2`) | `preflight.sh --release` OK · `VerifyAll` **41/41 PASS** · Note 10+ Android 15 (`session-exit` `27 ms`, `kill-tree` `42 ms`, round-trip `204 ms`, `ORPHANS=0`) |
-| `rfb/types.rs` + imports actualizados | `cargo test --workspace --all-targets` OK (**10/10** en `debianterm-rt`) · `cargo clippy --workspace --all-targets -- -D warnings` OK |
-| Grafo graphify regenerado | **3.307 nodos · 9.644 aristas · 115 comunidades · 0 ciclos de imports** |
+| Fase 3 (`v2.7.0-rust`): `SpaceServiceManager` + `libdebianterm_rt.so services`, `SpaceBindMount` (Root+PRoot) y `SpaceExtrasDialogs` modular | `preflight.sh --release` OK · `VerifyAll` **42/42 PASS** · Note 10+ Android 15 (`services` `27 ms`, 7/7 daemons activos, `0` crashes) |
+| Fase 2 (`v2.6.0-rust`): Runtime nativo `debianterm-rt`, telemetría RAM/procesos, Multi-Distro y optimización inicio/cierre (`# DT-ENTRY-V2`) | `cargo test --workspace --all-targets` OK (**12/12** en `debianterm-rt`) · `clippy -- -D warnings` OK · `session-exit` `27 ms`, round-trip `204 ms` |
+| Grafo graphify regenerado | **3.387 nodos · 10.017 aristas · 123 comunidades · 0 ciclos de imports** |
 
 
 ### Estado del grafo graphify
 
-- **3.307 nodos · 9.644 aristas · 115 comunidades** (50 mostradas, 65 delgadas omitidas).
+- **3.387 nodos · 10.017 aristas · 123 comunidades** (54 mostradas, 69 delgadas omitidas).
 - 87% aristas EXTRACTED · 13% INFERRED (confianza media 0.85) · 0% AMBIGUOUS.
 - **0 ciclos de imports** (antes había 4 en `rfb`).
-- Nodos dios: `MainActivity` (262), `TerminalEmulator` (137), `LorieView` (108),
-  `TerminalView` (101), `TerminalSettings` (95), `DebianTermService` (85),
-  `VerifyAll` (63), `CoreError` (62), `RfbClient` (56), `ChrootManager` (55).
+- Nodos dios: `MainActivity` (261), `TerminalEmulator` (137), `TerminalSettings` (112),
+  `LorieView` (108), `TerminalView` (101), `DebianTermService` (85),
+  `VerifyAll` (64), `CoreError` (62), `ChrootManager` (58), `ContainerSpec` (56).
 - Artefactos: `graphify-out/graph.json`, `graph.html`, `GRAPH_REPORT.md`,
   `manifest.json` (actualizados el 2026-12-29).
 - `graphify-out/` y `.agents/` están **sin trackear** en git (`??`).
