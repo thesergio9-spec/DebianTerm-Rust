@@ -1303,7 +1303,7 @@ public final class ChrootManager {
             "}\n";
     }
 
-    public static final String ENTRY_SCRIPT_FAST_MARKER = "# DT-ENTRY-V2";
+    public static final String ENTRY_SCRIPT_FAST_MARKER = "# DT-ENTRY-V3";
     private static final Set<String> sCheckedUpgradeScripts = new HashSet<>();
 
     public static String generateEntryScript(String chrootPath) {
@@ -1446,19 +1446,21 @@ public final class ChrootManager {
             "        _dt_kf=''\n" +
             "        [ \"${DEBIANTERM_KILL_ALL_ON_EXIT:-0}\" = '1' ] && _dt_kf='--kill-all'\n" +
             "        _dt_ex=$(\"$DEBIANTERM_RT\" session-exit --chroot \"$CHROOT\" --session-dir \"$SESSION_DIR\" --session-id \"$SESSION_ID\" --owner-pid \"$$\" $_dt_kf 2>/dev/null) && {\n" +
-            "            case \"$_dt_ex\" in\n" +
-            "                *'SHOULD_UMOUNT=1'*)\n" +
-            "                    printf '%s\\n' \"$_dt_ex\" | while IFS= read -r _dt_l; do\n" +
-            "                        case \"$_dt_l\" in\n" +
-            "                            UMOUNT=*)\n" +
-            "                                _dt_t=${_dt_l#UMOUNT=}\n" +
-            "                                umount \"$_dt_t\" 2>/dev/null || umount -l \"$_dt_t\" 2>/dev/null || true\n" +
-            "                                ;;\n" +
-            "                        esac\n" +
-            "                    done\n" +
-            "                    rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
-            "                    ;;\n" +
-            "            esac\n" +
+            "            if [ \"${DEBIANTERM_KEEP_MOUNTED:-0}\" != '1' ]; then\n" +
+            "                case \"$_dt_ex\" in\n" +
+            "                    *'SHOULD_UMOUNT=1'*)\n" +
+            "                        printf '%s\\n' \"$_dt_ex\" | while IFS= read -r _dt_l; do\n" +
+            "                            case \"$_dt_l\" in\n" +
+            "                                UMOUNT=*)\n" +
+            "                                    _dt_t=${_dt_l#UMOUNT=}\n" +
+            "                                    umount \"$_dt_t\" 2>/dev/null || umount -l \"$_dt_t\" 2>/dev/null || true\n" +
+            "                                    ;;\n" +
+            "                            esac\n" +
+            "                        done\n" +
+            "                        rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "                        ;;\n" +
+            "                esac\n" +
+            "            fi\n" +
             "            return 0\n" +
             "        }\n" +
             "    fi\n" +
@@ -1467,6 +1469,9 @@ public final class ChrootManager {
             "    _dt_rem=$(count_live_sessions)\n" +
             "    if [ \"$_dt_rem\" -eq 0 ]; then\n" +
             "        cleanup_orphans\n" +
+            "        if [ \"${DEBIANTERM_KEEP_MOUNTED:-0}\" = '1' ]; then\n" +
+            "            return 0\n" +
+            "        fi\n" +
             "        if [ \"${DEBIANTERM_KILL_ALL_ON_EXIT:-0}\" = '1' ]; then\n" +
             "            umount_chroot force\n" +
             "            rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
@@ -1491,6 +1496,11 @@ public final class ChrootManager {
             "}\n" +
             "\n" +
             "case \"$1\" in\n" +
+            "    mount)\n" +
+            "        mount_chroot\n" +
+            "        echo \"Mounted $CHROOT\"\n" +
+            "        exit 0\n" +
+            "        ;;\n" +
             "    status)\n" +
             "        _dt_active=$(count_live_sessions)\n" +
             "        _dt_pcount=$(count_chroot_procs)\n" +

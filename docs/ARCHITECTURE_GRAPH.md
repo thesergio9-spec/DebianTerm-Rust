@@ -1,7 +1,7 @@
 # DebianTerm — Grafo de arquitectura y revisión
 
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
-- **Commit base:** `v2.7.0-rust` (`versionCode 28`) — Fase 3: Gestor de Servicios y Autoarranque por espacio (`SpaceServiceManager` + `libdebianterm_rt.so services` en `27 ms`), Montajes Bind personalizados RW/RO para Root y PRoot (`SpaceBindMount` + desmontaje dinámico profundo en `session-exit`), y controlador UI modular `SpaceExtrasDialogs` (reduciendo `MainActivity` a `9.122 LOC` / `261` aristas) (2026-12-29)
+- **Commit base:** `v2.7.1-rust` (`versionCode 29`) — botones directos `▶ Iniciar` / `⏹ Detener` con estado claro Detenido vs Montado/Activo en tarjetas de espacios + preset `64 GB` `.img` sparse (ampliable hasta `128 GB`) + Fase 3 (Servicios, Montajes Bind y `SpaceExtrasDialogs`) (2026-12-29)
 - **Fecha:** 2026-12-29
 - **Tamaño:** 55 archivos Java (~37,5k LOC) + 48 archivos Rust (~12,6k LOC)
 - **Grafo graphify:** 3.387 nodos · 10.017 aristas · 123 comunidades · **0 ciclos de imports**

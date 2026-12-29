@@ -1496,8 +1496,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"28\"") && manifest.contains("android:versionName=\"2.7.0\""),
-            "AndroidManifest must bump versionCode=28 / versionName=2.7.0");
+        check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"2.7.1\""),
+            "AndroidManifest must bump versionCode=29 / versionName=2.7.1");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3696,6 +3696,20 @@ public final class VerifyAll {
             shSyntaxCheck("svc-start-" + meta.id, startCmd);
             shSyntaxCheck("svc-stop-" + meta.id, stopCmd);
         }
+
+        // 4. 64 GB sparse .img preset, mount) subcommand & fast unmount check
+        boolean has64GbPreset = false;
+        for (int p : RootContainerManager.IMAGE_SIZE_PRESETS_MB) {
+            if (p == 65536) has64GbPreset = true;
+        }
+        check(has64GbPreset && RootContainerManager.clampImageSizeMb(65536) == 65536
+            && "64 GB".equals(RootContainerManager.formatSizeMb(65536)),
+            "64 GB sparse .img preset must be available and formatted cleanly");
+        check(rootWithMounts.contains("mount)\n") && rootWithMounts.contains("Mounted $CHROOT")
+            && rootWithMounts.contains("DEBIANTERM_KEEP_MOUNTED")
+            && cntWithMounts.contains("DEBIANTERM_KEEP_MOUNTED"),
+            "Entry scripts must support mount) subcommand and DEBIANTERM_KEEP_MOUNTED on terminal exit");
+        shSyntaxCheck("cnt-fast-unmount", RootContainerManager.buildUnmountContainerCommand(cnt));
 
         System.out.println("[PASS] Test 42: Custom bind mounts (Root+PRoot RW/RO) & Per-space services/autostart manager (sh -n)");
     }

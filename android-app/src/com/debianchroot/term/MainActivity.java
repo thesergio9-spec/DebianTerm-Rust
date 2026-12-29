@@ -2381,6 +2381,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (mService == null) return;
         RootContainerManager.ContainerSpec target = (spec != null) ? spec : mSettings.getActiveRootContainer();
         mSettings.setInstallMode(TerminalSettings.MODE_ROOT);
+        mSettings.setActiveRootContainerId(target.id);
         showTerminalView();
         TerminalSession session = mService.createRootContainerSession(target, this);
         requestNotificationsPermissionIfNeeded(false);
@@ -3606,10 +3607,22 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     ? st.memoryRssKb
                     : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.memoryRssKb : 0L);
 
+                boolean hasActiveSession = installed && !guiMode && mService != null
+                    && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT) != null
+                    && spec.id.equals(mSettings.getActiveRootContainerId());
+                boolean isRunning = installed && ((st != null && st.rootfsMounted) || mounts > 0 || procCnt > 0 || hasActiveSession);
+
                 String subtitle;
                 boolean telemetryClickable = false;
                 if (!installed) {
                     subtitle = tr("Pendiente · ", "Not installed · ") + (spec.isImageContainer() ? spec.imagePath : spec.rootfsPath);
+                } else if (!isRunning) {
+                    String sizeStr = (st != null && !st.sizeSummary.isEmpty())
+                        ? st.sizeSummary
+                        : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.rootfsSizeSummary : "");
+                    subtitle = sizeStr.isEmpty()
+                        ? tr("Detenido", "Stopped")
+                        : (tr("Detenido · ", "Stopped · ") + sizeStr);
                 } else {
                     StringBuilder sb = new StringBuilder();
                     String memStr = ChrootManager.formatMemoryKb(memKb);
@@ -3632,39 +3645,27 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         if (sb.length() > 0) sb.append(" · ");
                         sb.append(mounts).append(tr(" montajes", " mounts"));
                     }
-                    if (!sizeStr.isEmpty()) {
+                    if (!sizeStr.isEmpty() && memStr.isEmpty()) {
                         if (sb.length() > 0) sb.append(" · ");
                         sb.append(sizeStr);
                     }
                     if (sb.length() == 0) {
-                        sb.append(tr("Detenido · Listo", "Stopped · Ready"));
-                    } else if (telemetryClickable) {
+                        sb.append(tr("Montado · En ejecución", "Mounted · Running"));
+                    } else if (procCnt == 0) {
+                        sb.insert(0, tr("Montado · ", "Mounted · "));
+                    }
+                    if (telemetryClickable) {
                         sb.append(" ›");
                     }
                     subtitle = sb.toString();
                 }
 
-                boolean hasActiveSession = installed && !guiMode && mService != null
-                    && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT) != null
-                    && spec.id.equals(mSettings.getActiveRootContainerId());
-                String dotHex = !installed ? "#484F58" : ((hasActiveSession || procCnt > 0 || mounts > 0) ? "#3FB950" : "#58A6FF");
-
-                String primaryLabel;
-                String primaryColor = "#D70A53";
-                if (!installed) {
-                    primaryLabel = tr("Instalar", "Install");
-                } else if (guiMode) {
-                    primaryLabel = tr("Escritorio", "Desktop");
-                    primaryColor = "#238636";
-                } else if (hasActiveSession) {
-                    primaryLabel = tr("Volver a sesión", "Resume session");
-                    primaryColor = "#1F6FEB";
-                } else {
-                    primaryLabel = tr("Abrir", "Open");
-                }
+                String dotHex = !installed ? "#484F58" : (isRunning ? "#3FB950" : "#6E7681");
 
                 final RootContainerManager.ContainerRuntimeStatus finalSt = st;
                 final boolean finalInstalled = installed;
+                final int finalProcCnt = procCnt;
+                final boolean finalHasActiveSession = hasActiveSession;
                 final String procSessionDir = spec.isDefaultLegacy
                     ? ("/data/local/debian".equals(spec.rootfsPath) ? "/dev/chroot_sessions" : "")
                     : ("/dev/chroot_sessions/dt_" + spec.id);
@@ -3673,6 +3674,88 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                         MainActivity.this, mBgExecutor, spec.name, spec.rootfsPath, procSessionDir,
                         () -> runRequirementsCheckAsync(false, true))
                     : null;
+
+                Runnable openSpaceAction = () -> {
+                    if (guiMode) {
+                        launchGraphicalSpace(spec, null);
+                    } else if (finalHasActiveSession) {
+                        TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT);
+                        if (running != null) {
+                            switchToSession(running);
+                            showTerminalView();
+                        } else {
+                            openNewRootContainerSession(spec);
+                        }
+                    } else {
+                        openNewRootContainerSession(spec);
+                    }
+                };
+
+                Runnable startSpaceAction = () -> {
+                    Toast.makeText(this, trf("Iniciando '%s'...", "Starting '%s'...", spec.name), Toast.LENGTH_SHORT).show();
+                    mBgExecutor.execute(() -> {
+                        ChrootManager.ExecResult res = RootContainerManager.ensureContainerMounted(spec);
+                        if (res.isOk()) {
+                            String sKey = SpaceBindMount.spaceKey(true, spec.isDefaultLegacy ? RootContainerManager.DEFAULT_LEGACY_ID : spec.id);
+                            SpaceServiceManager.triggerAutostartServicesAsync(
+                                spec.rootfsPath, procSessionDir, mSettings.getSpaceAutostartServices(sKey));
+                        }
+                        runOnUiThread(() -> {
+                            Toast.makeText(this,
+                                res.isOk()
+                                    ? trf("'%s' iniciado y montado.", "'%s' started and mounted.", spec.name)
+                                    : "Error: " + (res.stderr.isEmpty() ? res.stdout : res.stderr),
+                                Toast.LENGTH_SHORT).show();
+                            runRequirementsCheckAsync(false, true);
+                        });
+                    });
+                };
+
+                Runnable doStopSpace = () -> {
+                    Toast.makeText(this, trf("Deteniendo '%s'...", "Stopping '%s'...", spec.name), Toast.LENGTH_SHORT).show();
+                    if (finalHasActiveSession && mService != null) {
+                        TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT);
+                        if (running != null) {
+                            closeSession(running, false);
+                        }
+                    }
+                    mBgExecutor.execute(() -> {
+                        ChrootManager.ExecResult res = spec.isDefaultLegacy
+                            ? ChrootManager.unmountChroot(spec.rootfsPath, spec.entryScriptPath)
+                            : RootContainerManager.unmountContainer(spec);
+                        runOnUiThread(() -> {
+                            Toast.makeText(this,
+                                res.isOk()
+                                    ? trf("'%s' detenido y desmontado.", "'%s' stopped and unmounted.", spec.name)
+                                    : "Error: " + (res.stderr.isEmpty() ? res.stdout : res.stderr),
+                                Toast.LENGTH_SHORT).show();
+                            runRequirementsCheckAsync(false, true);
+                        });
+                    });
+                };
+
+                Runnable stopSpaceAction = () -> {
+                    if (finalProcCnt > 0 || finalHasActiveSession) {
+                        new AlertDialog.Builder(this)
+                            .setTitle(trf("¿Detener '%s'?", "Stop '%s'?", spec.name))
+                            .setMessage(finalProcCnt > 0
+                                ? trf("Hay %d proceso(s) activos en este espacio. Se detendrán y se desmontará el espacio de forma segura.",
+                                      "There are %d active process(es) in this space. They will be stopped and the space safely unmounted.", finalProcCnt)
+                                : tr("Se cerrará la sesión activa y se desmontará este espacio.",
+                                     "The active session will be closed and this space will be unmounted."))
+                            .setPositiveButton(tr("Detener", "Stop"), (d, w) -> doStopSpace.run())
+                            .setNegativeButton(tr("Cancelar", "Cancel"), null)
+                            .show();
+                    } else {
+                        doStopSpace.run();
+                    }
+                };
+
+                String termLabel = guiMode
+                    ? tr("Escritorio", "Desktop")
+                    : (hasActiveSession ? tr("Terminal ●", "Terminal ●") : "Terminal");
+                String termColor = hasActiveSession ? "#1F6FEB" : (guiMode ? "#238636" : "#D70A53");
+
                 mDashSpacesContainer.addView(buildUnifiedSpaceCard(
                     spec.name,
                     dotHex,
@@ -3682,26 +3765,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     badgeTextCol,
                     subtitle,
                     onTelemetryClick,
-                    primaryLabel,
-                    primaryColor,
+                    installed,
+                    isRunning,
                     true,
-                    () -> {
-                        if (!finalInstalled) {
-                            startContainerInstallWithProgress(spec, null, () -> runRequirementsCheckAsync(false, true));
-                        } else if (guiMode) {
-                            launchGraphicalSpace(spec, null);
-                        } else if (hasActiveSession) {
-                            TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT);
-                            if (running != null) {
-                                switchToSession(running);
-                                showTerminalView();
-                            } else {
-                                openNewRootContainerSession(spec);
-                            }
-                        } else {
-                            openNewRootContainerSession(spec);
-                        }
-                    },
+                    () -> startContainerInstallWithProgress(spec, null, () -> runRequirementsCheckAsync(false, true)),
+                    startSpaceAction,
+                    stopSpaceAction,
+                    termLabel,
+                    termColor,
+                    openSpaceAction,
                     () -> {
                         if (spec.isDefaultLegacy) {
                             mSettings.setActiveRootContainerId(spec.id);
@@ -3751,6 +3823,11 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 : pspec.getReleaseDisplay();
             String engineBadge = "PRoot · " + releaseShort;
 
+            boolean hasActiveSession = installed && !guiMode && mService != null
+                && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT) != null
+                && pspec.id.equals(mSettings.getActiveProotSpaceId());
+            String dotHex = !installed ? "#484F58" : (hasActiveSession ? "#3FB950" : "#6E7681");
+
             String subtitle;
             if (!installed) {
                 subtitle = tr("Pendiente · Sin Root", "Not installed · Rootless");
@@ -3758,34 +3835,59 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 String sizeStr = (pst != null && !pst.rootfsSizeSummary.isEmpty())
                     ? pst.rootfsSizeSummary
                     : (pspec.isDefaultLegacy && r.prootStatus != null ? r.prootStatus.rootfsSizeSummary : "");
-                if (!sizeStr.isEmpty()) {
-                    subtitle = tr("Sin Root · ", "Rootless · ") + sizeStr;
-                } else {
-                    subtitle = tr("Sin Root · Listo", "Rootless · Ready");
-                }
-            }
-
-            boolean hasActiveSession = installed && !guiMode && mService != null
-                && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT) != null
-                && pspec.id.equals(mSettings.getActiveProotSpaceId());
-            String dotHex = !installed ? "#484F58" : (hasActiveSession ? "#3FB950" : "#58A6FF");
-
-            String primaryLabel;
-            String primaryColor = "#238636";
-            if (!installed) {
-                primaryLabel = tr("Instalar", "Install");
-            } else if (guiMode) {
-                primaryLabel = tr("Escritorio", "Desktop");
-            } else if (hasActiveSession) {
-                primaryLabel = tr("Volver a sesión", "Resume session");
-                primaryColor = "#1F6FEB";
-            } else {
-                primaryLabel = tr("Abrir", "Open");
+                String statePrefix = hasActiveSession
+                    ? tr("En ejecución · Sin Root", "Running · Rootless")
+                    : tr("Detenido · Sin Root", "Stopped · Rootless");
+                subtitle = sizeStr.isEmpty() ? statePrefix : (statePrefix + " · " + sizeStr);
             }
 
             final ProotManager.ProotStatus finalPst = pst;
-            final boolean finalInstalled = installed;
             boolean enabled = r.prootBinariesReady;
+            Runnable prootStartAction = () -> {
+                if (mService == null) return;
+                mSettings.setInstallMode(TerminalSettings.MODE_PROOT);
+                mSettings.setActiveProotSpaceId(pspec.id);
+                TerminalSession s = mService.createProotSpaceSession(pspec, this);
+                if (mCurrentSession == null) {
+                    mCurrentSession = s;
+                }
+                requestNotificationsPermissionIfNeeded(false);
+                refreshDrawerSessions();
+                updateDashboardResumeBar();
+                updatePathButtonsForMode();
+                updateWakeLockUi();
+                renderUnifiedSpaces(mLastReport);
+                Toast.makeText(this, trf("'%s' iniciado en segundo plano.", "'%s' started in background.", pspec.name), Toast.LENGTH_SHORT).show();
+            };
+            Runnable prootStopAction = () -> {
+                if (mService != null) {
+                    TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT);
+                    if (running != null) {
+                        closeSession(running, false);
+                        renderUnifiedSpaces(mLastReport);
+                        Toast.makeText(this, trf("'%s' detenido.", "'%s' stopped.", pspec.name), Toast.LENGTH_SHORT).show();
+                    }
+                }
+            };
+            Runnable prootTermAction = () -> {
+                if (guiMode) {
+                    launchGraphicalSpace(null, pspec);
+                } else if (hasActiveSession && mService != null) {
+                    TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT);
+                    if (running != null) {
+                        switchToSession(running);
+                        showTerminalView();
+                    } else {
+                        openNewProotSpaceSession(pspec);
+                    }
+                } else {
+                    openNewProotSpaceSession(pspec);
+                }
+            };
+            String prootTermLabel = !enabled
+                ? tr("Sin PRoot", "No PRoot")
+                : (guiMode ? tr("Escritorio", "Desktop") : (hasActiveSession ? "Terminal ●" : "Terminal"));
+            String prootTermColor = !enabled ? "#30363D" : (hasActiveSession ? "#1F6FEB" : "#238636");
             mDashSpacesContainer.addView(buildUnifiedSpaceCard(
                 pspec.name,
                 dotHex,
@@ -3795,26 +3897,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 "#3FB950",
                 subtitle,
                 null,
-                enabled ? primaryLabel : tr("Sin binario PRoot", "Missing PRoot binary"),
-                enabled ? primaryColor : "#30363D",
+                installed,
+                hasActiveSession,
                 enabled,
-                () -> {
-                    if (!finalInstalled) {
-                        startProotSpaceInstallWithProgress(pspec, () -> runRequirementsCheckAsync(false, true));
-                    } else if (guiMode) {
-                        launchGraphicalSpace(null, pspec);
-                    } else if (hasActiveSession) {
-                        TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT);
-                        if (running != null) {
-                            switchToSession(running);
-                            showTerminalView();
-                        } else {
-                            openNewProotSpaceSession(pspec);
-                        }
-                    } else {
-                        openNewProotSpaceSession(pspec);
-                    }
-                },
+                () -> startProotSpaceInstallWithProgress(pspec, () -> runRequirementsCheckAsync(false, true)),
+                prootStartAction,
+                prootStopAction,
+                prootTermLabel,
+                prootTermColor,
+                prootTermAction,
                 () -> showProotSpaceActionsDialog(pspec, finalPst)
             ));
             cardsShown++;
@@ -3899,10 +3990,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         String badgeTextHex,
         String subtitle,
         Runnable onTelemetryClick,
-        String primaryLabel,
-        String primaryColorHex,
-        boolean primaryEnabled,
-        Runnable onPrimary,
+        boolean installed,
+        boolean isRunning,
+        boolean engineReady,
+        Runnable onInstall,
+        Runnable onStart,
+        Runnable onStop,
+        String terminalLabel,
+        String terminalColorHex,
+        Runnable onTerminal,
         Runnable onMore
     ) {
         LinearLayout card = new LinearLayout(this);
@@ -3932,11 +4028,22 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         TextView badgeTv = makeTonalBadge(badgeText, badgeFillHex, badgeStrokeHex, badgeTextHex);
         badgeTv.setSingleLine(true);
         badgeTv.setEllipsize(TextUtils.TruncateAt.END);
-        badgeTv.setMaxWidth(dp(175));
+        badgeTv.setMaxWidth(dp(155));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bLp.leftMargin = dp(8);
+        bLp.leftMargin = dp(6);
         topRow.addView(badgeTv, bLp);
+
+        TextView moreIcon = new TextView(this);
+        moreIcon.setText("⋯");
+        moreIcon.setTextColor(Color.parseColor("#8B949E"));
+        moreIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        moreIcon.setGravity(Gravity.CENTER);
+        moreIcon.setBackground(makeRoundedBg("#21262D", "#30363D", 8));
+        moreIcon.setOnClickListener(v -> onMore.run());
+        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(dp(30), dp(26));
+        mLp.leftMargin = dp(6);
+        topRow.addView(moreIcon, mLp);
         card.addView(topRow);
 
         TextView subTv = new TextView(this);
@@ -3957,18 +4064,77 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        Button primBtn = makeActionButton(primaryLabel, primaryColorHex, v -> onPrimary.run());
-        primBtn.setMinHeight(0);
-        primBtn.setMinimumHeight(dp(38));
-        primBtn.setEnabled(primaryEnabled);
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        pLp.rightMargin = dp(8);
-        btnRow.addView(primBtn, pLp);
+        if (!installed) {
+            Button installBtn = makeActionButton(
+                engineReady ? tr("Instalar", "Install") : tr("Sin binario PRoot", "Missing PRoot binary"),
+                engineReady ? "#D70A53" : "#30363D",
+                v -> onInstall.run());
+            installBtn.setMinHeight(0);
+            installBtn.setMinimumHeight(dp(38));
+            installBtn.setEnabled(engineReady);
+            btnRow.addView(installBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        } else {
+            // 3 main buttons: Iniciar | Detener | Terminal
+            boolean canStart = engineReady && !isRunning;
+            Button startBtn = new Button(this);
+            startBtn.setText(tr("▶ Iniciar", "▶ Start"));
+            startBtn.setAllCaps(false);
+            startBtn.setSingleLine(true);
+            startBtn.setEllipsize(TextUtils.TruncateAt.END);
+            startBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            startBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            startBtn.setMinHeight(0);
+            startBtn.setMinimumHeight(dp(38));
+            startBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
+            startBtn.setEnabled(canStart);
+            if (canStart) {
+                startBtn.setTextColor(Color.WHITE);
+                startBtn.setBackground(makeRoundedBg("#238636", "#2EA043", 8));
+                startBtn.setAlpha(1f);
+            } else {
+                startBtn.setTextColor(Color.parseColor("#6E7681"));
+                startBtn.setBackground(makeRoundedBg("#161B22", "#21262D", 8));
+                startBtn.setAlpha(0.55f);
+            }
+            startBtn.setOnClickListener(v -> onStart.run());
+            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            stLp.rightMargin = dp(6);
+            btnRow.addView(startBtn, stLp);
 
-        Button moreBtn = makeOutlinedActionButton("⋯", "#C9D1D9", v -> onMore.run());
-        moreBtn.setMinWidth(dp(44));
-        moreBtn.setMinimumWidth(dp(44));
-        btnRow.addView(moreBtn, new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT));
+            boolean canStop = engineReady && isRunning;
+            Button stopBtn = new Button(this);
+            stopBtn.setText(tr("⏹ Detener", "⏹ Stop"));
+            stopBtn.setAllCaps(false);
+            stopBtn.setSingleLine(true);
+            stopBtn.setEllipsize(TextUtils.TruncateAt.END);
+            stopBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            stopBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            stopBtn.setMinHeight(0);
+            stopBtn.setMinimumHeight(dp(38));
+            stopBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
+            stopBtn.setEnabled(canStop);
+            if (canStop) {
+                stopBtn.setTextColor(Color.parseColor("#FF7B72"));
+                stopBtn.setBackground(makeRoundedBg("#2B1114", "#DA3633", 8));
+                stopBtn.setAlpha(1f);
+            } else {
+                stopBtn.setTextColor(Color.parseColor("#6E7681"));
+                stopBtn.setBackground(makeRoundedBg("#161B22", "#21262D", 8));
+                stopBtn.setAlpha(0.55f);
+            }
+            stopBtn.setOnClickListener(v -> onStop.run());
+            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            spLp.rightMargin = dp(6);
+            btnRow.addView(stopBtn, spLp);
+
+            Button termBtn = makeActionButton(terminalLabel, terminalColorHex, v -> onTerminal.run());
+            termBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            termBtn.setMinHeight(0);
+            termBtn.setMinimumHeight(dp(38));
+            termBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
+            termBtn.setEnabled(engineReady);
+            btnRow.addView(termBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
 
         card.addView(btnRow);
         return card;
@@ -4226,6 +4392,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         sizeLbl.setTypeface(Typeface.DEFAULT_BOLD);
         sizeBox.addView(sizeLbl);
 
+        HorizontalScrollView sizeScroll = new HorizontalScrollView(this);
+        sizeScroll.setHorizontalScrollBarEnabled(false);
         final RadioGroup sizeGroup = new RadioGroup(this);
         sizeGroup.setOrientation(LinearLayout.HORIZONTAL);
         final int[] presetMbs = RootContainerManager.IMAGE_SIZE_PRESETS_MB;
@@ -4236,13 +4404,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             rb.setText(RootContainerManager.formatSizeMb(presetMbs[i]));
             rb.setTextColor(Color.parseColor("#E6EDF3"));
             rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            rb.setPadding(0, 0, dp(8), 0);
             sizeBtns[i] = rb;
             sizeGroup.addView(rb);
             if (presetMbs[i] == RootContainerManager.DEFAULT_IMAGE_SIZE_MB) {
                 rb.setChecked(true);
             }
         }
-        sizeBox.addView(sizeGroup);
+        sizeScroll.addView(sizeGroup);
+        sizeBox.addView(sizeScroll);
         engCard.addView(sizeBox);
 
         final Switch nsSwitch = new Switch(this);
@@ -5658,6 +5828,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         sizeLbl.setTypeface(Typeface.DEFAULT_BOLD);
         sizeBox.addView(sizeLbl);
 
+        HorizontalScrollView sizeScroll = new HorizontalScrollView(this);
+        sizeScroll.setHorizontalScrollBarEnabled(false);
         final RadioGroup sizeGroup = new RadioGroup(this);
         sizeGroup.setOrientation(LinearLayout.HORIZONTAL);
         final int[] presetMbs = RootContainerManager.IMAGE_SIZE_PRESETS_MB;
@@ -5666,13 +5838,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             RadioButton rb = new RadioButton(this);
             rb.setId(View.generateViewId());
             rb.setText(RootContainerManager.formatSizeMb(presetMbs[i]));
+            rb.setPadding(0, 0, dp(8), 0);
             sizeBtns[i] = rb;
             sizeGroup.addView(rb);
             if (presetMbs[i] == RootContainerManager.DEFAULT_IMAGE_SIZE_MB) {
                 rb.setChecked(true);
             }
         }
-        sizeBox.addView(sizeGroup);
+        sizeScroll.addView(sizeGroup);
+        sizeBox.addView(sizeScroll);
         content.addView(sizeBox);
 
         final Switch nsSwitch = new Switch(this);
@@ -5882,6 +6056,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         sizeLbl.setText(tr("Capacidad máxima .img destino:", "Target .img max capacity:"));
         sizeLbl.setPadding(0, dp(8), 0, dp(2));
         sizeBox.addView(sizeLbl);
+        HorizontalScrollView sizeScroll = new HorizontalScrollView(this);
+        sizeScroll.setHorizontalScrollBarEnabled(false);
         final RadioGroup sizeGroup = new RadioGroup(this);
         sizeGroup.setOrientation(LinearLayout.HORIZONTAL);
         final int[] presets = RootContainerManager.IMAGE_SIZE_PRESETS_MB;
@@ -5892,6 +6068,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             RadioButton rb = new RadioButton(this);
             rb.setId(View.generateViewId());
             rb.setText(RootContainerManager.formatSizeMb(presets[i]));
+            rb.setPadding(0, 0, dp(8), 0);
             sizeBtns[i] = rb;
             sizeGroup.addView(rb);
             if (!anyChecked && presets[i] >= preferredSize) {
@@ -5900,7 +6077,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             }
         }
         if (!anyChecked && sizeBtns.length > 0) sizeBtns[sizeBtns.length - 1].setChecked(true);
-        sizeBox.addView(sizeGroup);
+        sizeScroll.addView(sizeGroup);
+        sizeBox.addView(sizeScroll);
         content.addView(sizeBox);
 
         fmtGroup.setOnCheckedChangeListener((g, id) ->
@@ -5955,7 +6133,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         final Runnable onResized
     ) {
         final List<Integer> options = new ArrayList<>();
-        int[] candidates = { spec.imageSizeMb + 4096, 8192, 16384, 32768, 65536 };
+        int[] candidates = { spec.imageSizeMb + 4096, 8192, 16384, 32768, 65536, 131072 };
         for (int mb : candidates) {
             int clamped = RootContainerManager.clampImageSizeMb(mb);
             if (clamped > spec.imageSizeMb && !options.contains(clamped)) {
@@ -8939,7 +9117,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession session) {
         if (keyCode == KeyEvent.KEYCODE_ENTER && session != null && !session.isRunning()) {
-            closeSession(session, true);
+            closeSession(session, false);
             return true;
         }
         return false;
@@ -9019,7 +9197,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (mService != null && mService.hasSession(finishedSession)) {
             int exitStatus = finishedSession.getExitStatus();
             if (exitStatus == 0) {
-                closeSession(finishedSession, true);
+                mPendingDesktopInstallRefresh = true;
+                closeSession(finishedSession, false);
                 return;
             }
             if (exitStatus == -9 && Build.VERSION.SDK_INT >= PhantomProcessManager.MIN_AFFECTED_API && isTerminalVisible()) {

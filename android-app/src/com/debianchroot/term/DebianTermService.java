@@ -378,9 +378,8 @@ public final class DebianTermService extends Service {
         String qScript = ChrootManager.shellQuote(scriptPath);
         String qChroot = ChrootManager.shellQuote(chrootPath);
         String rtPath = ChrootManager.getRuntimeHelperPath();
-        String rtExport = !rtPath.isEmpty()
-            ? ("export DEBIANTERM_RT=" + ChrootManager.shellQuote(rtPath) + "; ")
-            : "";
+        String rtExport = "export DEBIANTERM_KEEP_MOUNTED=1; "
+            + (!rtPath.isEmpty() ? ("export DEBIANTERM_RT=" + ChrootManager.shellQuote(rtPath) + "; ") : "");
 
         // Se ejecuta directamente dentro de root (su) para no ser bloqueado por SELinux untrusted_app
         String missingScriptMsg = AppI18n.tr(

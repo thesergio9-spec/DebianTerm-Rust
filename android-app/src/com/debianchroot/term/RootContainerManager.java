@@ -37,7 +37,8 @@ public final class RootContainerManager {
         4096,
         8192,
         16384,
-        32768
+        32768,
+        65536
     };
 
     private static final String MARKER_BEGIN = "===DT_CNT_BEGIN===";
@@ -651,20 +652,22 @@ public final class RootContainerManager {
             "        [ \"${DEBIANTERM_KILL_ALL_ON_EXIT:-0}\" = '1' ] && _dt_flags='--kill-all'\n" +
             "        [ \"$USE_NAMESPACES\" -eq 1 ] && _dt_flags=\"$_dt_flags --no-stale-ns\"\n" +
             "        _dt_ex=$(\"$DEBIANTERM_RT\" session-exit --chroot \"$CHROOT\" --session-dir \"$SESSION_DIR\" --session-id \"$SESSION_ID\" --owner-pid \"$$\" $_dt_flags 2>/dev/null) && {\n" +
-            "            case \"$_dt_ex\" in\n" +
-            "                *'SHOULD_UMOUNT=1'*)\n" +
-            "                    printf '%s\\n' \"$_dt_ex\" | while IFS= read -r _dt_l; do\n" +
-            "                        case \"$_dt_l\" in\n" +
-            "                            UMOUNT=*)\n" +
-            "                                _dt_t=${_dt_l#UMOUNT=}\n" +
-            "                                umount \"$_dt_t\" 2>/dev/null || umount -l \"$_dt_t\" 2>/dev/null || true\n" +
-            "                                ;;\n" +
-            "                        esac\n" +
-            "                    done\n" +
-            "                    umount_image_if_needed\n" +
-            "                    rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
-            "                    ;;\n" +
-            "            esac\n" +
+            "            if [ \"${DEBIANTERM_KEEP_MOUNTED:-0}\" != '1' ]; then\n" +
+            "                case \"$_dt_ex\" in\n" +
+            "                    *'SHOULD_UMOUNT=1'*)\n" +
+            "                        printf '%s\\n' \"$_dt_ex\" | while IFS= read -r _dt_l; do\n" +
+            "                            case \"$_dt_l\" in\n" +
+            "                                UMOUNT=*)\n" +
+            "                                    _dt_t=${_dt_l#UMOUNT=}\n" +
+            "                                    umount \"$_dt_t\" 2>/dev/null || umount -l \"$_dt_t\" 2>/dev/null || true\n" +
+            "                                    ;;\n" +
+            "                            esac\n" +
+            "                        done\n" +
+            "                        umount_image_if_needed\n" +
+            "                        rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
+            "                        ;;\n" +
+            "                esac\n" +
+            "            fi\n" +
             "            return 0\n" +
             "        }\n" +
             "    fi\n" +
@@ -673,6 +676,9 @@ public final class RootContainerManager {
             "    _rem=$(count_live_sessions)\n" +
             "    if [ \"$_rem\" -eq 0 ]; then\n" +
             "        cleanup_orphans\n" +
+            "        if [ \"${DEBIANTERM_KEEP_MOUNTED:-0}\" = '1' ]; then\n" +
+            "            return 0\n" +
+            "        fi\n" +
             "        if [ \"${DEBIANTERM_KILL_ALL_ON_EXIT:-0}\" = '1' ]; then\n" +
             "            umount_chroot force\n" +
             "            rmdir \"$SESSION_DIR\" 2>/dev/null || true\n" +
@@ -1043,11 +1049,37 @@ public final class RootContainerManager {
                 ? "/dev/chroot_sessions"
                 : "/dev/chroot_sessions/" + spec.rootfsPath.replaceAll("[^A-Za-z0-9._-]", "_"))
             : ("/dev/chroot_sessions/dt_" + spec.id);
+        String rt = ChrootManager.getRuntimeHelperPath();
         StringBuilder sb = new StringBuilder();
         sb.append("CH=").append(qChroot).append('\n');
         sb.append("CHROOT=\"$CH\"\n");
-        sb.append("CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n");
         sb.append("SESSION_DIR=").append(ChrootManager.shellQuote(sessionDir)).append('\n');
+        if (!rt.isEmpty()) {
+            sb.append("if [ -x ").append(ChrootManager.shellQuote(rt)).append(" ]; then\n");
+            sb.append("  for _f in \"$SESSION_DIR\"/*; do [ -f \"$_f\" ] && rm -f \"$_f\" 2>/dev/null || true; done\n");
+            sb.append("  rmdir \"$SESSION_DIR\" 2>/dev/null || true\n");
+            sb.append("  _ex=$(").append(ChrootManager.shellQuote(rt))
+                .append(" session-exit --chroot \"$CH\" --session-dir \"$SESSION_DIR\" --kill-all 2>/dev/null) && {\n");
+            sb.append("    printf '%s\\n' \"$_ex\" | while IFS= read -r _l; do\n");
+            sb.append("      case \"$_l\" in UMOUNT=*) _t=${_l#UMOUNT=}; umount \"$_t\" 2>/dev/null || umount -l \"$_t\" 2>/dev/null || true ;; esac\n");
+            sb.append("    done\n");
+            if (spec.isImageContainer()) {
+                String qImg = ChrootManager.shellQuote(spec.imagePath);
+                sb.append("    IMG=").append(qImg).append('\n');
+                sb.append("    if grep -Fq \" $CH \" /proc/mounts 2>/dev/null; then\n");
+                sb.append("      sync 2>/dev/null || true\n");
+                sb.append("      umount \"$CH\" 2>/dev/null || umount -l \"$CH\" 2>/dev/null || true\n");
+                sb.append("    fi\n");
+                sb.append("    for _ld in $(losetup -j \"$IMG\" 2>/dev/null | awk -F: '{print $1}') $(losetup -a 2>/dev/null | grep -F \"$IMG\" | awk -F: '{print $1}'); do\n");
+                sb.append("      [ -n \"$_ld\" ] && losetup -d \"$_ld\" 2>/dev/null || true\n");
+                sb.append("    done\n");
+            }
+            sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr("Contenedor desmontado.", "Container unmounted."))).append('\n');
+            sb.append("    exit 0\n");
+            sb.append("  }\n");
+            sb.append("fi\n");
+        }
+        sb.append("CHROOT_REAL=$(cd \"$CHROOT\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$CHROOT\")\n");
         sb.append("SESSION_ID=''\n");
         sb.append("LAST_REAPED_COUNT=0\n");
         sb.append("SC=").append(qScript).append('\n');
@@ -1420,11 +1452,13 @@ public final class RootContainerManager {
             return new ChrootManager.ExecResult(-1, "", AppI18n.tr("ContainerSpec nulo", "Null ContainerSpec"));
         }
         String suBin = ChrootManager.resolveWorkingSuPath();
+        String qScript = ChrootManager.shellQuote(spec.entryScriptPath);
         String cmd;
         if (spec.isDefaultLegacy) {
-            cmd = ChrootManager.buildEnsureRootMountsSnippet(spec.rootfsPath);
+            cmd = "if [ -x " + qScript + " ] && grep -Eq '^[[:space:]]*mount\\)' " + qScript + " 2>/dev/null; then "
+                + qScript + " mount; else "
+                + ChrootManager.buildEnsureRootMountsSnippet(spec.rootfsPath) + " fi";
         } else {
-            String qScript = ChrootManager.shellQuote(spec.entryScriptPath);
             cmd = "if [ -x " + qScript + " ]; then " + qScript + " mount; else "
                 + ChrootManager.buildEnsureRootMountsSnippet(spec.rootfsPath) + " fi";
         }
