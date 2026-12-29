@@ -1,7 +1,7 @@
 # DebianTerm — Grafo de arquitectura y revisión
 
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
-- **Commit base:** `v2.5.11-rust` (`versionCode 24`) — endurecimiento integral de ciclo de vida chroot/namespaces/sesiones root + detección de servidores `opencode` ociosos y namespaces obsoletos (2026-12-13)
+- **Commit base:** `v2.5.12-rust` (`versionCode 25`) — detección root/chroot rápida en una sola pasada (`ls -ld /proc/[0-9]*/root`, `du -shx`, timeouts acotados en `settings`/`device_config`, aceptación parcial `__DT_ROOT_OK__`, TTL negativo de 3 s y diagnósticos de fallo `su`) + endurecimiento de ciclo de vida chroot/namespaces/sesiones root (2026-12-29)
 - **Fecha:** 2026-12-13
 - **Tamaño:** 52 archivos Java (~34,8k LOC) + 43 archivos Rust (~10,5k LOC)
 - **Grafo graphify:** 3.185 nodos · 9.207 aristas · 114 comunidades · **0 ciclos de imports**

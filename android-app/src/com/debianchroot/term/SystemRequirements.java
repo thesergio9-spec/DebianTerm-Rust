@@ -366,6 +366,21 @@ public final class SystemRequirements {
         PhantomProcessManager.Status phantomSt = PhantomProcessManager.inspect(context, rootSt);
 
         List<CheckItem> fullItems = new ArrayList<>(report.items);
+        if (!report.hasRoot && rootSt.lastProbeError != null && !rootSt.lastProbeError.isEmpty()) {
+            for (int i = 0; i < fullItems.size(); i++) {
+                CheckItem it = fullItems.get(i);
+                if ("root".equals(it.id)) {
+                    fullItems.set(i, new CheckItem(
+                        it.id,
+                        it.title,
+                        it.value,
+                        it.detail + " • " + rootSt.lastProbeError,
+                        it.status
+                    ));
+                    break;
+                }
+            }
+        }
         if (deskSt.builtInX11Available) {
             fullItems.add(new CheckItem(
                 "gui",

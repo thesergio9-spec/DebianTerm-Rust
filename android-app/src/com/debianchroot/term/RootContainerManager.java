@@ -814,7 +814,7 @@ public final class RootContainerManager {
             sb.append("_D=").append(qSess).append('\n');
             sb.append("_IS_IMG=").append(s.isImageContainer() ? "1" : "0").append('\n');
             sb.append("_EX=0; _MNT=0\n");
-            sb.append("if [ -x \"$_C/bin/bash\" ] && [ -f \"$_C/etc/debian_version\" ]; then _EX=1; fi\n");
+            sb.append("if ( [ -x \"$_C/bin/bash\" ] || [ -x \"$_C/usr/bin/bash\" ] ) && ( [ -f \"$_C/etc/debian_version\" ] || [ -f \"$_C/etc/os-release\" ] ); then _EX=1; fi\n");
             sb.append("if [ \"$_IS_IMG\" -eq 1 ] && [ -f \"$_I\" ]; then\n");
             sb.append("  _EX=1\n");
             sb.append("  if grep -qs \" $_C \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then _MNT=1; fi\n");
@@ -829,9 +829,9 @@ public final class RootContainerManager {
             sb.append("  if grep -qs \" $_C/proc \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then _MNT=1; fi\n");
             sb.append("  if [ -d \"$_C\" ] && [ \"$_C\" != '/' ] && [ \"$_C\" != '/data' ]; then\n");
             sb.append("    if command -v timeout >/dev/null 2>&1; then\n");
-            sb.append("      timeout 2 du -sh \"$_C\" 2>/dev/null | awk '{print \"SIZE=\" $1}' || true\n");
+            sb.append("      timeout 2 du -shx \"$_C\" 2>/dev/null | awk '{print \"SIZE=\" $1}' || true\n");
             sb.append("    else\n");
-            sb.append("      du -sh \"$_C\" 2>/dev/null | awk '{print \"SIZE=\" $1}' || true\n");
+            sb.append("      du -shx \"$_C\" 2>/dev/null | awk '{print \"SIZE=\" $1}' || true\n");
             sb.append("    fi\n");
             sb.append("  fi\n");
             sb.append("fi\n");
@@ -1252,8 +1252,8 @@ public final class RootContainerManager {
         }
         String suBin = ChrootManager.resolveWorkingSuPath();
         String script = buildInspectContainersCommand(specs);
-        ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, true, script, 18);
-        if (!res.isOk()) {
+        ChrootManager.ExecResult res = ChrootManager.execWithBinary(suBin, true, script, 20);
+        if (!res.isOk() && !(res.exitCode == 124 && res.stdout.contains(MARKER_BEGIN))) {
             return parseInspectContainersOutput("", specs);
         }
         return parseInspectContainersOutput(res.stdout, specs);

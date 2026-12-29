@@ -28,11 +28,15 @@ public final class ChrootManager {
         "/system/bin/su",
         "/system/xbin/su",
         "/sbin/su",
+        "/vendor/bin/su",
+        "/system_ext/bin/su",
+        "/odm/bin/su",
         "/data/adb/ksu/bin/su",
         "/data/adb/ap/bin/su"
     };
 
     public static final long ROOT_STATUS_CACHE_TTL_MS = 60_000L;
+    public static final long ROOT_NEG_CACHE_TTL_MS = 3_000L;
 
     private static final Object sSuCacheLock = new Object();
     private static volatile String sCachedWorkingSuPath = null;
@@ -78,6 +82,7 @@ public final class ChrootManager {
         public int activeProcessCount;
         public int orphanProcessCount;
         public int mountNamespaceCount;
+        public String lastProbeError = "";
 
         public ChrootStatus copy() {
             ChrootStatus c = new ChrootStatus();
@@ -100,6 +105,7 @@ public final class ChrootManager {
             c.activeProcessCount = this.activeProcessCount;
             c.orphanProcessCount = this.orphanProcessCount;
             c.mountNamespaceCount = this.mountNamespaceCount;
+            c.lastProbeError = this.lastProbeError;
             return c;
         }
     }
@@ -150,7 +156,7 @@ public final class ChrootManager {
             addCandidateIfNew(c, list, seenRaw, seenCanonical);
         }
 
-        String fullPath = "/debug_ramdisk:/sbin:/system/bin:/system/xbin"
+        String fullPath = "/debug_ramdisk:/product/bin:/sbin:/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin"
             + (pathEnv != null && !pathEnv.isEmpty() ? ":" + pathEnv : "");
         boolean foundAnyOnPath = false;
         for (String dir : fullPath.split(":")) {
@@ -282,7 +288,8 @@ public final class ChrootManager {
         ProcessBuilder pb = new ProcessBuilder(args);
         java.util.Map<String, String> env = pb.environment();
         String currentPath = env.get("PATH");
-        String extendedPath = "/debug_ramdisk:/sbin:/system/bin:/system/xbin" + (currentPath != null ? ":" + currentPath : "");
+        String extendedPath = "/debug_ramdisk:/product/bin:/sbin:/system/bin:/system/xbin:/vendor/bin:/data/adb/ksu/bin:/data/adb/ap/bin"
+            + (currentPath != null ? ":" + currentPath : "");
         env.put("PATH", extendedPath);
         return pb;
     }
@@ -453,18 +460,30 @@ public final class ChrootManager {
         StringBuilder sb = new StringBuilder();
         sb.append("if [ \"$(id -u)\" != '0' ]; then exit 13; fi\n");
         sb.append("echo '__DT_ROOT_OK__'\n");
-        sb.append("_dt_sv=$(").append(qCand).append(" -v 2>/dev/null || ")
+        sb.append("_dt_t2() {\n");
+        sb.append("  if command -v timeout >/dev/null 2>&1; then\n");
+        sb.append("    case \"$(type \"$1\" 2>/dev/null)\" in\n");
+        sb.append("      *function*) \"$@\" ;;\n");
+        sb.append("      *) timeout 2 \"$@\" ;;\n");
+        sb.append("    esac\n");
+        sb.append("  else\n");
+        sb.append("    \"$@\"\n");
+        sb.append("  fi\n");
+        sb.append("}\n");
+        sb.append("_dt_sv=$(_dt_t2 ").append(qCand).append(" -v 2>/dev/null || _dt_t2 ")
             .append(qCand).append(" --version 2>/dev/null || true)\n");
         sb.append("printf 'SU_VER=%s\\n' \"$(printf '%s\\n' \"$_dt_sv\" | head -n 1)\"\n");
         sb.append("C=").append(qChroot).append('\n');
         sb.append("S=").append(qScript).append('\n');
         sb.append("IMG=").append(qImage).append('\n');
-        sb.append("if [ -x \"$C/bin/bash\" ] && [ -f \"$C/etc/debian_version\" ]; then\n");
+        sb.append("if ( [ -x \"$C/bin/bash\" ] || [ -x \"$C/usr/bin/bash\" ] ) && ( [ -f \"$C/etc/debian_version\" ] || [ -f \"$C/etc/os-release\" ] ); then\n");
         sb.append("  echo 'ROOTFS=1'\n");
         sb.append("  if [ -f \"$C/etc/os-release\" ]; then\n");
         sb.append("    sed -n 's/^PRETTY_NAME=\"\\(.*\\)\"/PRETTY=\\1/p' \"$C/etc/os-release\" | head -n 1\n");
         sb.append("  fi\n");
-        sb.append("  printf 'VER=%s\\n' \"$(head -n 1 \"$C/etc/debian_version\" 2>/dev/null)\"\n");
+        sb.append("  if [ -f \"$C/etc/debian_version\" ]; then\n");
+        sb.append("    printf 'VER=%s\\n' \"$(head -n 1 \"$C/etc/debian_version\" 2>/dev/null)\"\n");
+        sb.append("  fi\n");
         sb.append("  [ -x \"$C/usr/bin/startxfce4\" ] && echo 'DESK_XFCE=1'\n");
         sb.append("  [ -x \"$C/usr/bin/startlxde\" ] && echo 'DESK_LXDE=1'\n");
         sb.append("  if [ -x \"$C/usr/bin/Xtigervnc\" ] || [ -x \"$C/usr/bin/Xvnc\" ]; then echo 'DESK_VNC=1'; fi\n");
@@ -475,20 +494,17 @@ public final class ChrootManager {
         sb.append("  echo 'ROOTFS=0'\n");
         sb.append("fi\n");
         sb.append("if [ -x \"$S\" ]; then echo 'SCRIPT=1'; else echo 'SCRIPT=0'; fi\n");
+        sb.append("{ grep -F \"$C\" /proc/mounts 2>/dev/null | awk '{print $2}'; ")
+            .append("grep -F \"$C\" /proc/1/mountinfo 2>/dev/null | awk '{print $5}'; } | sort -u | ")
+            .append("while IFS= read -r _m; do [ -n \"$_m\" ] && printf 'MOUNT=%s\\n' \"$_m\"; done\n");
         sb.append("if [ -n \"$IMG\" ] && [ -f \"$IMG\" ]; then\n");
         sb.append("  _iu=$(du -sh \"$IMG\" 2>/dev/null | awk '{print $1}')\n");
         sb.append("  _iv=$(ls -lh \"$IMG\" 2>/dev/null | awk '{print $5}')\n");
         sb.append("  if [ -n \"$_iu\" ]; then printf 'SIZE=%s / %s\\n' \"$_iu\" \"${_iv:-?}\"; fi\n");
         sb.append("elif [ -d \"$C\" ] && [ \"$C\" != '/' ] && [ \"$C\" != '/data' ]; then\n");
-        sb.append("  if command -v timeout >/dev/null 2>&1; then\n");
-        sb.append("    timeout 2 du -sh \"$C\" 2>/dev/null | awk '{print \"SIZE=\" $1}' || true\n");
-        sb.append("  else\n");
-        sb.append("    du -sh \"$C\" 2>/dev/null | awk '{print \"SIZE=\" $1}' || true\n");
-        sb.append("  fi\n");
+        sb.append("  _dt_sz=$(_dt_t2 du -shx \"$C\" 2>/dev/null | awk '{print $1}' || true)\n");
+        sb.append("  [ -n \"$_dt_sz\" ] && printf 'SIZE=%s\\n' \"$_dt_sz\"\n");
         sb.append("fi\n");
-        sb.append("{ grep -F \"$C\" /proc/mounts 2>/dev/null | awk '{print $2}'; ")
-            .append("grep -F \"$C\" /proc/1/mountinfo 2>/dev/null | awk '{print $5}'; } | sort -u | ")
-            .append("while IFS= read -r _m; do [ -n \"$_m\" ] && printf 'MOUNT=%s\\n' \"$_m\"; done\n");
         sb.append("_dt_c_real=$(cd \"$C\" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' \"$C\")\n");
         sb.append("_dt_sdir='/dev/chroot_sessions'\n");
         sb.append("if [ \"$C\" != '/data/local/debian' ]; then _dt_sdir=\"/dev/chroot_sessions/$(printf '%s' \"$C\" | tr -c 'A-Za-z0-9._-' '_')\"; fi\n");
@@ -496,22 +512,31 @@ public final class ChrootManager {
         sb.append("_dt_init_ns=$(readlink /proc/1/ns/mnt 2>/dev/null || true)\n");
         sb.append("_dt_self_ns=$(readlink /proc/self/ns/mnt 2>/dev/null || true)\n");
         sb.append("_dt_has_oc_cli=0\n");
-        sb.append("for _p in /proc/[0-9]*; do\n");
-        sb.append("  _pid=${_p#/proc/}; [ \"$_pid\" = \"$$\" ] || [ \"$_pid\" = '1' ] && continue\n");
-        sb.append("  _r=$(readlink \"$_p/root\" 2>/dev/null) || continue\n");
-        sb.append("  case \"$_r\" in \"$C\"|\"$C\"/*|\"$_dt_c_real\"|\"$_dt_c_real\"/*) ;; *) continue ;; esac\n");
+        sb.append("_dt_ls_raw=$(ls -ld /proc/[0-9]*/root 2>/dev/null | sed -n 's|.* /proc/\\([0-9][0-9]*\\)/root -> \\(.*\\)|\\1 \\2|p' || true)\n");
+        sb.append("_dt_cpids=''\n");
+        sb.append("if [ -n \"$_dt_ls_raw\" ]; then\n");
+        sb.append("  _dt_cpids=$(printf '%s\\n' \"$_dt_ls_raw\" | while IFS=' ' read -r _pid _r; do\n");
+        sb.append("    [ \"$_pid\" = \"$$\" ] || [ \"$_pid\" = '1' ] && continue\n");
+        sb.append("    case \"$_r\" in \"$C\"|\"$C\"/*|\"$_dt_c_real\"|\"$_dt_c_real\"/*) printf '%s ' \"$_pid\" ;; esac\n");
+        sb.append("  done)\n");
+        sb.append("else\n");
+        sb.append("  for _p in /proc/[0-9]*; do\n");
+        sb.append("    _pid=${_p#/proc/}; [ \"$_pid\" = \"$$\" ] || [ \"$_pid\" = '1' ] && continue\n");
+        sb.append("    _r=$(readlink \"$_p/root\" 2>/dev/null) || continue\n");
+        sb.append("    case \"$_r\" in \"$C\"|\"$C\"/*|\"$_dt_c_real\"|\"$_dt_c_real\"/*) _dt_cpids=\"$_dt_cpids $_pid\" ;; esac\n");
+        sb.append("  done\n");
+        sb.append("fi\n");
+        sb.append("for _pid in $_dt_cpids; do\n");
+        sb.append("  _p=\"/proc/$_pid\"\n");
         sb.append("  _cm=$(cat \"$_p/comm\" 2>/dev/null || true)\n");
         sb.append("  if [ \"$_cm\" = 'opencode' ]; then\n");
         sb.append("    _st=$(cat \"$_p/stat\" 2>/dev/null || true)\n");
         sb.append("    if [ -n \"$_st\" ]; then _sr=${_st##*) }; set -- $_sr; [ \"$2\" != '1' ] && _dt_has_oc_cli=1 && break; fi\n");
         sb.append("  fi\n");
         sb.append("done\n");
-        sb.append("for _p in /proc/[0-9]*; do\n");
-        sb.append("  _pid=${_p#/proc/}\n");
-        sb.append("  [ \"$_pid\" = \"$$\" ] && continue\n");
-        sb.append("  [ \"$_pid\" = '1' ] && continue\n");
-        sb.append("  _r=$(readlink \"$_p/root\" 2>/dev/null) || continue\n");
-        sb.append("  case \"$_r\" in \"$C\"|\"$C\"/*|\"$_dt_c_real\"|\"$_dt_c_real\"/*) ;; *) continue ;; esac\n");
+        sb.append("for _pid in $_dt_cpids; do\n");
+        sb.append("  _p=\"/proc/$_pid\"\n");
+        sb.append("  [ -d \"$_p\" ] || continue\n");
         sb.append("  _dt_procs=$((_dt_procs + 1))\n");
         sb.append("  _ns=$(readlink \"$_p/ns/mnt\" 2>/dev/null || true)\n");
         sb.append("  if [ -n \"$_ns\" ]; then\n");
@@ -555,12 +580,12 @@ public final class ChrootManager {
         sb.append("printf 'PROCS=%s\\nORPHANS=%s\\nMNT_NS=%s\\n' \"$_dt_procs\" \"$_dt_orphans\" \"$_dt_ns_cnt\"\n");
         if (includePhantom) {
             sb.append("echo '__DT_PHANTOM_BEGIN__'\n");
-            sb.append("settings get global settings_enable_monitor_phantom_procs 2>/dev/null || true\n");
+            sb.append("_dt_t2 settings get global settings_enable_monitor_phantom_procs 2>/dev/null || true\n");
             sb.append("echo '__DT_PHANTOM_SEP__'\n");
-            sb.append("/system/bin/device_config get activity_manager max_phantom_processes 2>/dev/null || ")
-                .append("device_config get activity_manager max_phantom_processes 2>/dev/null || true\n");
+            sb.append("_dt_t2 /system/bin/device_config get activity_manager max_phantom_processes 2>/dev/null || ")
+                .append("_dt_t2 device_config get activity_manager max_phantom_processes 2>/dev/null || true\n");
             sb.append("echo '__DT_PHANTOM_SEP__'\n");
-            sb.append("settings get global activity_manager_constants 2>/dev/null || true\n");
+            sb.append("_dt_t2 settings get global activity_manager_constants 2>/dev/null || true\n");
             sb.append("echo '__DT_PHANTOM_END__'\n");
         }
         return sb.toString();
@@ -670,18 +695,22 @@ public final class ChrootManager {
 
         synchronized (sSuCacheLock) {
             long now = System.currentTimeMillis();
-            if (!forceRefresh && sCachedStatus != null && key.equals(sCachedStatusKey)
-                    && (now - sCachedStatusAtMs) < ROOT_STATUS_CACHE_TTL_MS) {
-                return sCachedStatus.copy();
+            if (!forceRefresh && sCachedStatus != null && key.equals(sCachedStatusKey)) {
+                long ttl = sCachedStatus.hasRoot ? ROOT_STATUS_CACHE_TTL_MS : ROOT_NEG_CACHE_TTL_MS;
+                if ((now - sCachedStatusAtMs) < ttl) {
+                    return sCachedStatus.copy();
+                }
             }
 
             boolean includePhantom = Build.VERSION.SDK_INT >= PhantomProcessManager.MIN_AFFECTED_API;
+            String lastErr = "";
             for (String candidate : buildSuCandidateList(sCachedWorkingSuPath)) {
                 String script = buildUnifiedInspectScript(candidate, cleanChroot, cleanScript, cleanImage, includePhantom);
                 boolean tryMm = !Boolean.FALSE.equals(sCachedMountMasterSupported);
-                ExecResult res = execWithBinaryRaw(candidate, tryMm, script, 12);
+                ExecResult res = execWithBinaryRaw(candidate, tryMm, script, 20);
                 ChrootStatus probed = new ChrootStatus();
-                if (res.exitCode == 0 && parseUnifiedInspectOutput(res.stdout, candidate, probed)) {
+                if ((res.exitCode == 0 || res.exitCode == 124)
+                        && parseUnifiedInspectOutput(res.stdout, candidate, probed)) {
                     sCachedWorkingSuPath = candidate;
                     sCachedSuVersion = probed.suVersion;
                     sCachedMountMasterSupported = tryMm ? Boolean.TRUE : Boolean.FALSE;
@@ -690,10 +719,14 @@ public final class ChrootManager {
                     sCachedStatusAtMs = System.currentTimeMillis();
                     return probed.copy();
                 }
-                if (tryMm) {
-                    res = execWithBinaryRaw(candidate, false, script, 12);
+                if (res.exitCode != -1) {
+                    lastErr = formatProbeFailure(candidate, tryMm, res);
+                }
+                if (tryMm && res.exitCode != -1) {
+                    res = execWithBinaryRaw(candidate, false, script, 20);
                     probed = new ChrootStatus();
-                    if (res.exitCode == 0 && parseUnifiedInspectOutput(res.stdout, candidate, probed)) {
+                    if ((res.exitCode == 0 || res.exitCode == 124)
+                            && parseUnifiedInspectOutput(res.stdout, candidate, probed)) {
                         sCachedWorkingSuPath = candidate;
                         sCachedSuVersion = probed.suVersion;
                         sCachedMountMasterSupported = Boolean.FALSE;
@@ -701,6 +734,9 @@ public final class ChrootManager {
                         sCachedStatusKey = key;
                         sCachedStatusAtMs = System.currentTimeMillis();
                         return probed.copy();
+                    }
+                    if (res.exitCode != -1) {
+                        lastErr = formatProbeFailure(candidate, false, res);
                     }
                 }
             }
@@ -711,11 +747,21 @@ public final class ChrootManager {
             ChrootStatus noRoot = new ChrootStatus();
             noRoot.suPath = detectSuPath();
             noRoot.hasRoot = false;
+            noRoot.lastProbeError = lastErr;
             sCachedStatus = noRoot;
             sCachedStatusKey = key;
             sCachedStatusAtMs = System.currentTimeMillis();
             return noRoot.copy();
         }
+    }
+
+    private static String formatProbeFailure(String candidate, boolean mountMaster, ExecResult res) {
+        String err = res.stderr != null ? res.stderr.replace('\n', ' ').trim() : "";
+        if (err.length() > 90) {
+            err = err.substring(0, 90) + "...";
+        }
+        String flag = mountMaster ? " -mm" : "";
+        return candidate + flag + " exit=" + res.exitCode + (err.isEmpty() ? "" : " (" + err + ")");
     }
 
     private static String normalizeChrootPath(String chrootPath) {

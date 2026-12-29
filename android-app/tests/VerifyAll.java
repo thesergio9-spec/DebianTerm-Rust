@@ -1492,8 +1492,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"24\"") && manifest.contains("android:versionName=\"2.5.11\""),
-            "AndroidManifest must bump versionCode=24 / versionName=2.5.11");
+        check(manifest.contains("android:versionCode=\"25\"") && manifest.contains("android:versionName=\"2.5.12\""),
+            "AndroidManifest must bump versionCode=25 / versionName=2.5.12");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -2376,6 +2376,14 @@ public final class VerifyAll {
             "Unified inspect script must emit root & phantom markers");
         check(!scriptNoPhantom.contains("__DT_PHANTOM_BEGIN__"),
             "Unified inspect script with includePhantom=false must omit phantom markers");
+        check(scriptWithPhantom.contains("ls -ld /proc/[0-9]*/root")
+                && scriptWithPhantom.contains("du -shx")
+                && scriptWithPhantom.contains("_dt_t2 settings get")
+                && scriptWithPhantom.contains("$C/usr/bin/bash"),
+            "Unified inspect script must use fast single-pass /proc root scan, du -shx, bounded settings timeout & /usr/bin/bash fallback");
+        check(ChrootManager.ROOT_NEG_CACHE_TTL_MS > 0
+                && ChrootManager.ROOT_NEG_CACHE_TTL_MS < ChrootManager.ROOT_STATUS_CACHE_TTL_MS,
+            "Negative root cache TTL must be much shorter than positive root cache TTL");
 
         Path mockRoot = Files.createTempDirectory("dt-mock-chroot");
         Path mockScript = Files.createTempFile("dt-mock-entry", ".sh");
@@ -2414,6 +2422,7 @@ public final class VerifyAll {
                 "device_config() { echo '2147483647'; }\n" +
                 cmd;
 
+            long t0 = System.currentTimeMillis();
             Process p = new ProcessBuilder("sh", "-c", fullScript).redirectErrorStream(true).start();
             p.getOutputStream().close();
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -2423,8 +2432,10 @@ public final class VerifyAll {
                 baos.write(buf, 0, n);
             }
             int rc = p.waitFor();
+            long elapsedMs = System.currentTimeMillis() - t0;
             String stdout = new String(baos.toByteArray(), StandardCharsets.UTF_8);
             check(rc == 0, "Mock unified inspect script failed rc=" + rc + " out=" + stdout);
+            check(elapsedMs < 5000L, "Unified inspect script must finish fast (<5s), took " + elapsedMs + "ms");
 
             ChrootManager.ChrootStatus st = new ChrootManager.ChrootStatus();
             check(ChrootManager.parseUnifiedInspectOutput(stdout, "mock_su", st),
@@ -2455,12 +2466,15 @@ public final class VerifyAll {
             check(ps.affectedApi && ps.monitoringDisabled && ps.knownMitigated,
                 "PhantomProcessManager must reuse phantomProbed without invoking su");
 
-            // Verify deep copy isolation of ChrootStatus.activeMounts
+            // Verify deep copy isolation of ChrootStatus.activeMounts and lastProbeError preservation
             st.activeMounts.add("/mock/proc");
+            st.lastProbeError = "/system/bin/su exit=124";
             ChrootManager.ChrootStatus copy = st.copy();
             copy.activeMounts.add("/mock/sys");
             check(st.activeMounts.size() == 1 && copy.activeMounts.size() == 2,
                 "ChrootStatus.copy() must clone activeMounts list independently");
+            check("/system/bin/su exit=124".equals(copy.lastProbeError),
+                "ChrootStatus.copy() must preserve lastProbeError");
 
             // Verify public cache/API methods remain intact
             Class<?> ctxCls = Class.forName("android.content.Context");
