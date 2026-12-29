@@ -178,7 +178,8 @@ public final class VerifyAll {
         testProotSpaceManagerAndUnifiedSpacesContract();
         testBilingualLocalizationContract();
         testChrootLifecycleHardeningAndOrphanReaping();
-        System.out.println("ALL 40 VERIFICATION TESTS PASSED.");
+        testNativeRuntimeHelperAndMultiDistroCatalog();
+        System.out.println("ALL 41 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -1492,8 +1493,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"26\"") && manifest.contains("android:versionName=\"2.5.13\""),
-            "AndroidManifest must bump versionCode=26 / versionName=2.5.13");
+        check(manifest.contains("android:versionCode=\"27\"") && manifest.contains("android:versionName=\"2.6.0\""),
+            "AndroidManifest must bump versionCode=27 / versionName=2.6.0");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3423,6 +3424,179 @@ public final class VerifyAll {
         }
 
         System.out.println("[PASS] Test 40: Chroot lifecycle hardening (-mm, PID-reuse markers, root tree termination, session/orphan reaping & keepalive)");
+    }
+
+    private static void testNativeRuntimeHelperAndMultiDistroCatalog() throws Exception {
+        // 1. Verify bundled static Rust runtime helpers (arm64-v8a & armeabi-v7a)
+        Path rtArm64 = Paths.get("jniLibs/arm64-v8a/libdebianterm_rt.so");
+        Path rtArmv7 = Paths.get("jniLibs/armeabi-v7a/libdebianterm_rt.so");
+        check(Files.isRegularFile(rtArm64) && Files.size(rtArm64) > 100_000L,
+            "Missing or truncated jniLibs/arm64-v8a/libdebianterm_rt.so");
+        check(Files.isRegularFile(rtArmv7) && Files.size(rtArmv7) > 100_000L,
+            "Missing or truncated jniLibs/armeabi-v7a/libdebianterm_rt.so");
+        byte[] hdr64 = Files.readAllBytes(rtArm64);
+        byte[] hdr32 = Files.readAllBytes(rtArmv7);
+        check(hdr64[0] == 0x7f && hdr64[1] == 'E' && hdr64[2] == 'L' && hdr64[3] == 'F' && hdr64[4] == 2,
+            "arm64 libdebianterm_rt.so must be ELF64");
+        check(hdr32[0] == 0x7f && hdr32[1] == 'E' && hdr32[2] == 'L' && hdr32[3] == 'F' && hdr32[4] == 1,
+            "armv7 libdebianterm_rt.so must be ELF32");
+
+        String hostArch = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.US);
+        if (hostArch.contains("aarch64") || hostArch.contains("arm64")) {
+            Process verProc = new ProcessBuilder(rtArm64.toAbsolutePath().toString(), "version")
+                .redirectErrorStream(true).start();
+            String verOut = readAllUtf8(verProc.getInputStream()).trim();
+            check(verProc.waitFor() == 0 && verOut.startsWith("debianterm-rt 2.6.0"),
+                "libdebianterm_rt.so version output unexpected: " + verOut);
+        }
+
+        // 2. Live RAM telemetry & Process List parser + runtime helper fast-path invocation
+        ChrootManager.ChrootStatus st = new ChrootManager.ChrootStatus();
+        String mockInspect =
+            "__DT_ROOT_OK__\n" +
+            "SU_VER=12345:KernelSU\n" +
+            "ROOTFS=1\n" +
+            "PRETTY=Ubuntu 24.04.2 LTS\n" +
+            "SCRIPT=1\n" +
+            "MOUNT=/data/local/debian/proc\n" +
+            "SIZE=1.8G\n" +
+            "PROCS=6\n" +
+            "ORPHANS=2\n" +
+            "MNT_NS=1\n" +
+            "MEM_KB=245760\n";
+        check(ChrootManager.parseUnifiedInspectOutput(mockInspect, "/system/bin/su", st),
+            "parseUnifiedInspectOutput should accept native runtime output");
+        check(st.memoryRssKb == 245760L && st.activeProcessCount == 6 && st.orphanProcessCount == 2,
+            "Expected MEM_KB=245760, PROCS=6, ORPHANS=2; got mem=" + st.memoryRssKb + " procs=" + st.activeProcessCount);
+        check("512 KB".equals(ChrootManager.formatMemoryKb(512L))
+            && "240 MB".equals(ChrootManager.formatMemoryKb(245760L))
+            && "1.5 GB".equals(ChrootManager.formatMemoryKb(1572864L))
+            && "".equals(ChrootManager.formatMemoryKb(0L)),
+            "formatMemoryKb produced unexpected formatting");
+
+        String mockProcs =
+            "PROC=1024|1|102400|S|daemon|tailscaled|/usr/sbin/tailscaled\n" +
+            "PROC=2048|1|65536|S|orphan|opencode|opencode --port 4096\n" +
+            "PROC=3072|1000|12288|R|active|bash|/bin/bash -l\n" +
+            "PROC=4096|1|4096|S|zombie-ns|node|node server.js\n" +
+            "SUMMARY=4|2|184320|2\n";
+        ChrootManager.ProcessListResult pl = ChrootManager.parseProcessListOutput(mockProcs, true);
+        check(pl.usedNativeRuntime && pl.processes.size() == 4
+            && pl.orphanCount == 2 && pl.totalRssKb == 184320L && pl.mountNamespaceCount == 2,
+            "parseProcessListOutput mismatch");
+        check("daemon".equals(pl.processes.get(0).role)
+            && "orphan".equals(pl.processes.get(1).role)
+            && "active".equals(pl.processes.get(2).role)
+            && "zombie-ns".equals(pl.processes.get(3).role),
+            "Process role classification mismatch");
+
+        String prevRt = ChrootManager.getRuntimeHelperPath();
+        try {
+            ChrootManager.setRuntimeHelperPath("");
+            String fallbackInv = ChrootManager.buildInspectInvocation("/system/bin/su", "/data/local/debian", "/data/local/bin/debian", "", false);
+            check(!fallbackInv.contains("libdebianterm_rt.so"), "Invocation without helper must use POSIX fallback");
+
+            ChrootManager.setRuntimeHelperPath(rtArm64.toAbsolutePath().toString());
+            String nativeInv = ChrootManager.buildInspectInvocation("/system/bin/su", "/data/local/debian", "/data/local/bin/debian", "", true);
+            check(nativeInv.contains("libdebianterm_rt.so") && nativeInv.contains(" inspect ") && nativeInv.contains(" --phantom")
+                && nativeInv.contains("&& exit 0") && nativeInv.contains("__DT_ROOT_OK__"),
+                "Invocation with helper must try libdebianterm_rt.so first and retain POSIX fallback");
+        } finally {
+            ChrootManager.setRuntimeHelperPath(prevRt);
+        }
+
+        // Container batch runtime telemetry parsing (PROCS/ORPHANS/MEM_KB)
+        RootContainerManager.ContainerSpec ubSpec = RootContainerManager.ContainerSpec.createManaged(
+            "ubox", "Ubuntu Box", RootContainerManager.TYPE_DIR, ChrootInstaller.DISTRO_UBUNTU_24, 0, true);
+        String mockBatch =
+            "===DT_CNT_BEGIN===ubox\n" +
+            "EXISTS=1\nMOUNTED=1\nPRETTY=Ubuntu 24.04 LTS\nSIZE=920M\nPROCS=3\nORPHANS=1\nMEM_KB=98304\n" +
+            "===DT_CNT_END===\n";
+        java.util.Map<String, RootContainerManager.ContainerRuntimeStatus> batchMap =
+            RootContainerManager.parseInspectContainersOutput(mockBatch, java.util.Collections.singletonList(ubSpec));
+        RootContainerManager.ContainerRuntimeStatus ub = batchMap.get("ubox");
+        check(ub != null && ub.exists && ub.rootfsMounted && ub.activeProcessCount == 3
+            && ub.orphanProcessCount == 1 && ub.memoryRssKb == 98304L,
+            "RootContainerManager batch status must parse PROCS/ORPHANS/MEM_KB");
+
+        // 3. Multi-Distro LXC Index resolution & Display names
+        String mockLxcIndex =
+            "debian;bookworm;arm64;default;20261220_05:24;/images/debian/bookworm/arm64/default/20261220_05:24/\n" +
+            "debian;trixie;arm64;default;20261221_05:24;/images/debian/trixie/arm64/default/20261221_05:24/\n" +
+            "ubuntu;noble;arm64;default;20261222_07:42;/images/ubuntu/noble/arm64/default/20261222_07:42/\n" +
+            "alpine;3.9;arm64;default;20261220_13:00;/images/alpine/3.9/arm64/default/20261220_13:00/\n" +
+            "alpine;3.23;arm64;default;20261222_13:00;/images/alpine/3.23/arm64/default/20261222_13:00/\n" +
+            "alpine;edge;arm64;default;20261228_13:00;/images/alpine/edge/arm64/default/20261228_13:00/\n" +
+            "archlinux;current;arm64;default;20261222_04:18;/images/archlinux/current/arm64/default/20261222_04:18/\n";
+        check("/images/debian/trixie/arm64/default/20261221_05:24/".equals(
+            ChrootInstaller.parseLxcIndex(mockLxcIndex, ChrootInstaller.DISTRO_DEBIAN_13, "arm64")),
+            "LXC index failed for Debian 13 trixie");
+        check("/images/ubuntu/noble/arm64/default/20261222_07:42/".equals(
+            ChrootInstaller.parseLxcIndex(mockLxcIndex, ChrootInstaller.DISTRO_UBUNTU_24, "arm64")),
+            "LXC index failed for Ubuntu 24.04 noble");
+        check("/images/alpine/3.23/arm64/default/20261222_13:00/".equals(
+            ChrootInstaller.parseLxcIndex(mockLxcIndex, ChrootInstaller.DISTRO_ALPINE_LATEST, "arm64")),
+            "LXC index must pick Alpine 3.23 over 3.9 and skip edge");
+        check("/images/archlinux/current/arm64/default/20261222_04:18/".equals(
+            ChrootInstaller.parseLxcIndex(mockLxcIndex, ChrootInstaller.DISTRO_ARCH_CURRENT, "arm64")),
+            "LXC index failed for Arch Linux current");
+        check("Ubuntu 24.04".equals(ChrootInstaller.distroDisplayName("ubuntu:noble"))
+            && "Alpine Linux".equals(ChrootInstaller.distroDisplayName("alpine:latest"))
+            && "Arch Linux".equals(ChrootInstaller.distroDisplayName("archlinux:current"))
+            && "Debian 13".equals(ChrootInstaller.distroDisplayName("trixie"))
+            && TerminalSettings.DEFAULT_DEBIAN_RELEASE.equals(ChrootInstaller.normalizeDistroRelease("bad;inject"))
+            && "Ubuntu 24.04".equals(DebianUpgradeManager.shortDisplayName("Ubuntu 24.04.2 LTS"))
+            && "Alpine 3.23".equals(DebianUpgradeManager.shortDisplayName("Alpine Linux v3.23"))
+            && "Arch Linux".equals(DebianUpgradeManager.shortDisplayName("Arch Linux")),
+            "Distro displayName/normalization mismatch");
+
+        // 4. Multi-Distro Container & PRoot specs + shell auto-detection & fast session-exit syntax check
+        String legacyEntry = ChrootManager.generateEntryScript("/data/local/debian");
+        check(legacyEntry.contains(ChrootManager.ENTRY_SCRIPT_FAST_MARKER)
+            && legacyEntry.contains("session-exit")
+            && legacyEntry.contains("umount_chroot clean")
+            && legacyEntry.contains("_dt_mnts=$(cat /proc/mounts"),
+            "Legacy entry script must include fast mount_chroot and native session-exit path");
+
+        RootContainerManager.ContainerSpec alpineRoot = RootContainerManager.ContainerSpec.createManaged(
+            "alpine-lab", "Alpine Lab", RootContainerManager.TYPE_IMG, ChrootInstaller.DISTRO_ALPINE_LATEST, 4096, true);
+        check(ChrootInstaller.DISTRO_ALPINE_LATEST.equals(alpineRoot.release),
+            "Root ContainerSpec must preserve alpine:latest release");
+        String alpineEntry = RootContainerManager.buildContainerEntryScript(alpineRoot);
+        check(alpineEntry.contains("_gsh='/bin/bash'") && alpineEntry.contains("/bin/ash") && alpineEntry.contains("/bin/sh")
+            && alpineEntry.contains(ChrootManager.ENTRY_SCRIPT_FAST_MARKER)
+            && alpineEntry.contains("session-exit")
+            && alpineEntry.contains("umount_chroot clean"),
+            "Root container entry script must include multi-distro shell detection and native session-exit");
+
+        ProotSpaceManager.ProotSpaceSpec archProot = ProotSpaceManager.ProotSpaceSpec.createManaged(
+            "arch-dev", "Arch Dev", ChrootInstaller.DISTRO_ARCH_CURRENT);
+        check(ChrootInstaller.DISTRO_ARCH_CURRENT.equals(archProot.release)
+            && "Arch Linux".equals(archProot.getReleaseDisplay()),
+            "ProotSpaceSpec must preserve archlinux:current release");
+        String prootScript = ProotManager.generateProotLauncherScript(
+            "/data/app/com.debianchroot.term/lib/arm64",
+            "/data/user/0/com.debianchroot.term/files",
+            "/data/user/0/com.debianchroot.term/files/proot-spaces/arch-dev/rootfs",
+            false);
+        check(prootScript.contains("_GUEST_SH=") && prootScript.contains("/bin/ash"),
+            "PRoot launcher must auto-detect guest shell");
+
+        Path tmpAlpineEntry = Paths.get("/tmp/test-alpine-entry.sh");
+        Path tmpProotScript = Paths.get("/tmp/test-multidistro-proot.sh");
+        try {
+            Files.write(tmpAlpineEntry, alpineEntry.getBytes(StandardCharsets.UTF_8));
+            Files.write(tmpProotScript, prootScript.getBytes(StandardCharsets.UTF_8));
+            check(new ProcessBuilder("sh", "-n", tmpAlpineEntry.toString()).start().waitFor() == 0,
+                "Multi-distro root container entry script failed sh -n");
+            check(new ProcessBuilder("sh", "-n", tmpProotScript.toString()).start().waitFor() == 0,
+                "Multi-distro PRoot launcher script failed sh -n");
+        } finally {
+            Files.deleteIfExists(tmpAlpineEntry);
+            Files.deleteIfExists(tmpProotScript);
+        }
+
+        System.out.println("[PASS] Test 41: Native Rust runtime helper (libdebianterm_rt.so), live RAM/process telemetry & Multi-Distro catalog");
     }
 
     private static String fetchText(String urlStr) throws Exception {

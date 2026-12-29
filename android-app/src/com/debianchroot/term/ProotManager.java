@@ -85,9 +85,16 @@ public final class ProotManager {
             status.prootVersion = readProotVersion(prootBin);
         }
 
-        File bash = new File(rootfs, "bin/bash");
-        File debVer = new File(rootfs, "etc/debian_version");
-        if (bash.exists() && debVer.exists()) {
+        boolean hasShell = new File(rootfs, "bin/bash").exists()
+            || new File(rootfs, "usr/bin/bash").exists()
+            || new File(rootfs, "bin/ash").exists()
+            || new File(rootfs, "bin/sh").exists();
+        boolean hasDistroMarker = new File(rootfs, "etc/debian_version").exists()
+            || new File(rootfs, "etc/os-release").exists()
+            || new File(rootfs, "usr/lib/os-release").exists()
+            || new File(rootfs, "etc/alpine-release").exists()
+            || new File(rootfs, "etc/arch-release").exists();
+        if (hasShell && hasDistroMarker) {
             status.rootfsExists = true;
             status.debianPrettyName = readDebianName(rootfs);
             status.rootfsSizeSummary = computeSizeWithBudget(rootfs, 1500L);
@@ -146,6 +153,20 @@ public final class ProotManager {
                 p.destroy();
             }
         }
+    }
+
+    public static boolean isRootfsInstalled(File rootfs) {
+        if (rootfs == null || !rootfs.isDirectory()) return false;
+        boolean hasShell = new File(rootfs, "bin/bash").exists()
+            || new File(rootfs, "usr/bin/bash").exists()
+            || new File(rootfs, "bin/ash").exists()
+            || new File(rootfs, "bin/sh").exists();
+        boolean hasDistro = new File(rootfs, "etc/debian_version").isFile()
+            || new File(rootfs, "etc/os-release").isFile()
+            || new File(rootfs, "usr/lib/os-release").isFile()
+            || new File(rootfs, "etc/alpine-release").isFile()
+            || new File(rootfs, "etc/arch-release").isFile();
+        return hasShell && hasDistro;
     }
 
     private static String readDebianName(File rootfs) {
@@ -278,6 +299,18 @@ public final class ProotManager {
             "};\n",
             0644);
 
+        File pacmanConf = new File(rootfsDir, "etc/pacman.conf");
+        if (pacmanConf.isFile()) {
+            String pac = readSmallFile(pacmanConf, 65536);
+            String updated = pac.replace("\nCheckSpace", "\n#CheckSpace");
+            if (!updated.contains("DisableSandbox")) {
+                updated = updated.replace("[options]\n", "[options]\nDisableSandbox\n");
+            }
+            if (!updated.equals(pac)) {
+                writeUtf8File(pacmanConf, updated, 0644);
+            }
+        }
+
         File policyRc = new File(rootfsDir, "usr/sbin/policy-rc.d");
         writeUtf8File(policyRc, "#!/bin/sh\nexit 101\n", 0755);
 
@@ -356,6 +389,16 @@ public final class ProotManager {
                 "  grant the permission in Android and reopen this session."
             )) + " >&2\n" +
             "exit 1\n";
+    }
+
+    public static void ensureStorageLinksIfMissing(File rootfsDir) throws IOException {
+        if (rootfsDir == null || !rootfsDir.isDirectory()) return;
+        File sharedLink = new File(rootfsDir, "root/storage/shared");
+        File helper = new File(rootfsDir, "usr/local/bin/debianterm-setup-storage");
+        if ((sharedLink.exists() || TarExtractor.isSymlink(sharedLink)) && helper.isFile() && helper.canExecute()) {
+            return;
+        }
+        setupStorageLinks(rootfsDir);
     }
 
     public static void setupStorageLinks(File rootfsDir) throws IOException {
@@ -466,6 +509,17 @@ public final class ProotManager {
         sb.append("    fi\n");
         sb.append("done\n\n");
 
+        sb.append("_GUEST_SH='/bin/bash'\n");
+        sb.append("_GUEST_LOGIN='--login'\n");
+        sb.append("_GUEST_C='-lc'\n");
+        sb.append("if [ ! -x \"$ROOTFS/bin/bash\" ] && [ ! -x \"$ROOTFS/usr/bin/bash\" ]; then\n");
+        sb.append("    if [ -x \"$ROOTFS/bin/ash\" ]; then\n");
+        sb.append("        _GUEST_SH='/bin/ash'; _GUEST_LOGIN='-l'; _GUEST_C='-lc'\n");
+        sb.append("    elif [ -x \"$ROOTFS/bin/sh\" ]; then\n");
+        sb.append("        _GUEST_SH='/bin/sh'; _GUEST_LOGIN='-l'; _GUEST_C='-c'\n");
+        sb.append("    fi\n");
+        sb.append("fi\n\n");
+
         sb.append("if [ \"$RUN_MODE\" = \"-c\" ] && [ -n \"$RUN_CMD\" ]; then\n");
         sb.append("    exec \"$@\" /usr/bin/env -i \\\n");
         sb.append("      HOME=/root \\\n");
@@ -476,7 +530,7 @@ public final class ProotManager {
         sb.append("      LANG=C.UTF-8 \\\n");
         sb.append("      TMPDIR=/tmp \\\n");
         sb.append("      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n");
-        sb.append("      /bin/bash -lc \"$RUN_CMD\"\n");
+        sb.append("      \"$_GUEST_SH\" \"$_GUEST_C\" \"$RUN_CMD\"\n");
         sb.append("fi\n\n");
 
         sb.append("exec \"$@\" /usr/bin/env -i \\\n");
@@ -488,7 +542,7 @@ public final class ProotManager {
         sb.append("  LANG=C.UTF-8 \\\n");
         sb.append("  TMPDIR=/tmp \\\n");
         sb.append("  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n");
-        sb.append("  /bin/bash --login\n");
+        sb.append("  \"$_GUEST_SH\" \"$_GUEST_LOGIN\"\n");
 
         return sb.toString();
     }
@@ -513,6 +567,12 @@ public final class ProotManager {
             rootfsDir.getAbsolutePath(),
             disableSeccomp
         );
+        if (script.isFile() && script.canExecute()) {
+            String existing = readSmallFile(script, 32768);
+            if (content.equals(existing)) {
+                return script;
+            }
+        }
         writeUtf8File(script, content, 0755);
         return script;
     }

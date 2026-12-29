@@ -132,6 +132,17 @@ public final class DebianUpgradeManager {
     public static String shortDisplayName(String prettyName) {
         if (prettyName != null) {
             String lower = prettyName.toLowerCase(Locale.US);
+            if (lower.contains("ubuntu")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+\\.\\d+)").matcher(prettyName);
+                return m.find() ? ("Ubuntu " + m.group(1)) : "Ubuntu";
+            }
+            if (lower.contains("alpine")) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+\\.\\d+)").matcher(prettyName);
+                return m.find() ? ("Alpine " + m.group(1)) : "Alpine Linux";
+            }
+            if (lower.contains("arch linux") || lower.startsWith("arch")) {
+                return "Arch Linux";
+            }
             if (lower.contains("13") || lower.contains("trixie")) {
                 return "Debian 13";
             }

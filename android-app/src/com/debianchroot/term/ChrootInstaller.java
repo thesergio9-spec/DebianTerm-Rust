@@ -62,28 +62,129 @@ public final class ChrootInstaller {
         return "arm64";
     }
 
+    public static final String DISTRO_DEBIAN_13 = "trixie";
+    public static final String DISTRO_DEBIAN_12 = "bookworm";
+    public static final String DISTRO_UBUNTU_24 = "ubuntu:noble";
+    public static final String DISTRO_ALPINE_LATEST = "alpine:latest";
+    public static final String DISTRO_ARCH_CURRENT = "archlinux:current";
+
+    public static String normalizeDistroRelease(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return TerminalSettings.DEFAULT_DEBIAN_RELEASE;
+        }
+        String r = raw.trim().toLowerCase(Locale.US);
+        if ("trixie".equals(r) || "bookworm".equals(r)
+            || DISTRO_UBUNTU_24.equals(r)
+            || DISTRO_ALPINE_LATEST.equals(r)
+            || DISTRO_ARCH_CURRENT.equals(r)) {
+            return r;
+        }
+        int colon = r.indexOf(':');
+        if (colon > 0 && colon < r.length() - 1) {
+            String distro = r.substring(0, colon);
+            String ver = r.substring(colon + 1);
+            if (isSafeDistroToken(distro) && isSafeDistroToken(ver)) {
+                return distro + ":" + ver;
+            }
+        }
+        return TerminalSettings.DEFAULT_DEBIAN_RELEASE;
+    }
+
+    private static boolean isSafeDistroToken(String tok) {
+        if (tok == null || tok.isEmpty() || tok.length() > 24) return false;
+        for (int i = 0; i < tok.length(); i++) {
+            char c = tok.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    public static String distroDisplayName(String release) {
+        String r = normalizeDistroRelease(release);
+        if (DISTRO_DEBIAN_13.equals(r)) return "Debian 13";
+        if (DISTRO_DEBIAN_12.equals(r)) return "Debian 12";
+        if (DISTRO_UBUNTU_24.equals(r)) return "Ubuntu 24.04";
+        if (r.startsWith("ubuntu:")) return "Ubuntu " + r.substring("ubuntu:".length());
+        if (DISTRO_ALPINE_LATEST.equals(r)) return "Alpine Linux";
+        if (r.startsWith("alpine:")) return "Alpine " + r.substring("alpine:".length());
+        if (r.startsWith("archlinux:")) return "Arch Linux";
+        int colon = r.indexOf(':');
+        if (colon > 0) {
+            String d = r.substring(0, colon);
+            return Character.toUpperCase(d.charAt(0)) + d.substring(1) + " " + r.substring(colon + 1);
+        }
+        return "Debian " + r;
+    }
+
     public static String parseLxcIndex(String indexText, String release, String arch) {
         if (indexText == null || release == null || arch == null) return null;
-        String bestBuild = null;
+        String cleanRel = release.trim().toLowerCase(Locale.US);
+        String distro = "debian";
+        String relFilter = cleanRel;
+        int colon = cleanRel.indexOf(':');
+        if (colon > 0 && colon < cleanRel.length() - 1) {
+            distro = cleanRel.substring(0, colon);
+            relFilter = cleanRel.substring(colon + 1);
+        }
+        boolean matchLatestVersion = "latest".equals(relFilter);
+        String exactPrefix = distro + ";" + relFilter + ";" + arch + ";default;";
+        String distroPrefix = distro + ";";
+        String bestKey = null;
         String bestPath = null;
-        String prefix = "debian;" + release + ";" + arch + ";default;";
         String[] lines = indexText.split("\\r?\\n");
         for (String line : lines) {
-            if (!line.startsWith(prefix)) continue;
+            if (matchLatestVersion) {
+                if (!line.startsWith(distroPrefix)) continue;
+            } else {
+                if (!line.startsWith(exactPrefix)) continue;
+            }
             String[] parts = line.split(";");
             if (parts.length < 6) continue;
-            String build = parts[4].trim();
-            String path = parts[5].trim();
-            if (path.isEmpty()) continue;
-            if (!path.endsWith("/")) {
-                path = path + "/";
-            }
-            if (bestBuild == null || build.compareTo(bestBuild) > 0) {
-                bestBuild = build;
-                bestPath = path;
+            if (matchLatestVersion) {
+                if (!arch.equals(parts[2].trim()) || !"default".equals(parts[3].trim())) continue;
+                String ver = parts[1].trim();
+                if ("edge".equals(ver)) continue;
+                String build = parts[4].trim();
+                String path = parts[5].trim();
+                if (path.isEmpty()) continue;
+                if (!path.endsWith("/")) path = path + "/";
+                String cmpKey = padVersionKey(ver) + "|" + build;
+                if (bestKey == null || cmpKey.compareTo(bestKey) > 0) {
+                    bestKey = cmpKey;
+                    bestPath = path;
+                }
+            } else {
+                String build = parts[4].trim();
+                String path = parts[5].trim();
+                if (path.isEmpty()) continue;
+                if (!path.endsWith("/")) path = path + "/";
+                if (bestKey == null || build.compareTo(bestKey) > 0) {
+                    bestKey = build;
+                    bestPath = path;
+                }
             }
         }
         return bestPath;
+    }
+
+    private static String padVersionKey(String ver) {
+        StringBuilder sb = new StringBuilder();
+        for (String seg : ver.split("\\.")) {
+            if (sb.length() > 0) sb.append('.');
+            boolean allDigits = !seg.isEmpty();
+            for (int i = 0; i < seg.length(); i++) {
+                if (!Character.isDigit(seg.charAt(i))) {
+                    allDigits = false;
+                    break;
+                }
+            }
+            if (allDigits) {
+                for (int p = seg.length(); p < 5; p++) sb.append('0');
+            }
+            sb.append(seg);
+        }
+        return sb.toString();
     }
 
     public static String parseSha256Sums(String shaSumsText, String filename) {
@@ -172,7 +273,7 @@ public final class ChrootInstaller {
                 return new InstallResult(false, AppI18n.tr("Error creando directorio chroot: ", "Error creating chroot directory: ") + mkdirRes.stderr);
             }
 
-            listener.onProgress(68, AppI18n.tr("Descomprimiendo Debian rootfs (tar.xz)...", "Extracting Debian rootfs (tar.xz)..."));
+            listener.onProgress(68, AppI18n.trf("Descomprimiendo %s (tar.xz)...", "Extracting %s (tar.xz)...", distroDisplayName(release)));
             listener.onLog(AppI18n.trf(
                 "Extrayendo stream XZ -> tar en %s (puede tardar 1-2 min)...",
                 "Extracting XZ -> tar stream into %s (may take 1-2 min)...",
@@ -182,15 +283,15 @@ public final class ChrootInstaller {
             if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
             listener.onLog(AppI18n.tr("Extracción de rootfs finalizada.", "Rootfs extraction finished."));
 
-            listener.onProgress(90, AppI18n.tr("Aplicando configuración Android/Debian...", "Applying Android/Debian configuration..."));
+            listener.onProgress(90, AppI18n.tr("Aplicando configuración Android/Linux...", "Applying Android/Linux configuration..."));
             String postCmd = buildPostInstallCommand(chrootPath, null);
             ChrootManager.ExecResult postRes = ChrootManager.execWithBinary(suBin, true, postCmd, 20);
             if (!postRes.isOk()) {
                 return new InstallResult(false, AppI18n.tr("Error en configuración post-instalación: ", "Post-install configuration error: ") + postRes.stderr);
             }
             listener.onLog(AppI18n.tr(
-                "Configuración DNS, grupos Android (aid_inet) y APT aplicada.",
-                "DNS, Android groups (aid_inet), and APT configuration applied."
+                "Configuración DNS, grupos Android (aid_inet) y gestor de paquetes aplicada.",
+                "DNS, Android groups (aid_inet), and package manager configuration applied."
             ));
 
             listener.onProgress(95, AppI18n.trf("Instalando script de arranque %s...", "Installing entry script %s...", scriptPath));
@@ -200,12 +301,13 @@ public final class ChrootInstaller {
             }
             listener.onLog(AppI18n.trf("Script %s listo.", "Script %s ready.", scriptPath));
 
+            String distroName = distroDisplayName(release);
             listener.onProgress(100, AppI18n.trf(
-                "Debian %s instalado correctamente (Con Root).",
-                "Debian %s installed successfully (Root).",
-                release
+                "%s instalado correctamente (Con Root).",
+                "%s installed successfully (Root).",
+                distroName
             ));
-            return new InstallResult(true, AppI18n.trf("Debian %s instalado en %s", "Debian %s installed at %s", release, chrootPath));
+            return new InstallResult(true, AppI18n.trf("%s instalado en %s", "%s installed at %s", distroName, chrootPath));
         } catch (Exception e) {
             if (cancelled.get()) {
                 return new InstallResult(false, AppI18n.tr("Instalación cancelada por el usuario.", "Installation cancelled by user."));
@@ -299,7 +401,7 @@ public final class ChrootInstaller {
                 }
             }
 
-            listener.onProgress(68, AppI18n.trf("Descomprimiendo Debian %s (tar.xz)...", "Extracting Debian %s (tar.xz)...", spec.release));
+            listener.onProgress(68, AppI18n.trf("Descomprimiendo %s (tar.xz)...", "Extracting %s (tar.xz)...", distroDisplayName(spec.release)));
             listener.onLog(AppI18n.trf("Extrayendo rootfs en %s...", "Extracting rootfs into %s...", spec.rootfsPath));
             extractTarXzToRoot(suBin, cacheTarXz, spec.rootfsPath, cancelled, listener);
             if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
@@ -406,7 +508,7 @@ public final class ChrootInstaller {
             }
             TarExtractor.setMode(rootfsDir, 0755);
 
-            listener.onProgress(65, AppI18n.trf("Descomprimiendo Debian %s en %s...", "Extracting Debian %s into %s...", release, spec.name));
+            listener.onProgress(65, AppI18n.trf("Descomprimiendo %s en %s...", "Extracting %s into %s...", distroDisplayName(release), spec.name));
             listener.onLog(AppI18n.trf(
                 "Extrayendo rootfs en %s (puede tardar 1-2 min)...",
                 "Extracting rootfs into %s (may take 1-2 min)...",
@@ -444,7 +546,7 @@ public final class ChrootInstaller {
             File script = ProotManager.installLauncherScript(context, rootfsDir, launcherScript, disableSeccomp);
             listener.onLog(AppI18n.tr("Lanzador generado: ", "Launcher generated: ") + script.getAbsolutePath());
 
-            listener.onProgress(100, AppI18n.trf("Espacio «%s» (Debian %s) listo.", "Space \"%s\" (Debian %s) ready.", spec.name, release));
+            listener.onProgress(100, AppI18n.trf("Espacio «%s» (%s) listo.", "Space \"%s\" (%s) ready.", spec.name, distroDisplayName(release)));
             return new InstallResult(true, AppI18n.trf("Espacio «%s» instalado en %s", "Space \"%s\" installed at %s", spec.name, rootfsDir.getAbsolutePath()));
         } catch (Exception e) {
             if (cancelled.get()) {
@@ -469,7 +571,8 @@ public final class ChrootInstaller {
         ProgressListener listener
     ) throws Exception {
         String arch = detectDebianArch();
-        listener.onLog(AppI18n.trf("Arquitectura detectada: %s | Debian: %s", "Detected architecture: %s | Debian: %s", arch, release));
+        String distroLabel = distroDisplayName(release);
+        listener.onLog(AppI18n.trf("Arquitectura detectada: %s | Distro: %s (%s)", "Detected architecture: %s | Distro: %s (%s)", arch, distroLabel, release));
 
         if (cancelled.get()) return new InstallResult(false, AppI18n.tr("Instalación cancelada.", "Installation cancelled."));
 
@@ -478,9 +581,9 @@ public final class ChrootInstaller {
         String imagePath = parseLxcIndex(indexText, release, arch);
         if (imagePath == null) {
             return new InstallResult(false, AppI18n.trf(
-                "No se encontró imagen Debian %s (%s) en el índice.",
-                "Debian %s (%s) image not found in index.",
-                release, arch
+                "No se encontró imagen %s (%s) en el índice.",
+                "%s (%s) image not found in index.",
+                distroLabel, arch
             ));
         }
         String imageDirUrl = LXC_BASE_URL + imagePath;
@@ -550,6 +653,10 @@ public final class ChrootInstaller {
             "  grep -qs \"^${gname}:\" \"$CH/etc/group\" || printf '%s\\n' \"$grp\" >> \"$CH/etc/group\"; " +
             "done && " +
             "printf 'APT::Sandbox::User \"root\";\\n' > \"$CH/etc/apt/apt.conf.d/99android-chroot\" && " +
+            "if [ -f \"$CH/etc/pacman.conf\" ]; then " +
+            "  sed -i 's/^CheckSpace/#CheckSpace/' \"$CH/etc/pacman.conf\" 2>/dev/null || true; " +
+            "  grep -qs '^DisableSandbox' \"$CH/etc/pacman.conf\" || sed -i '/^\\[options\\]/a DisableSandbox' \"$CH/etc/pacman.conf\" 2>/dev/null || true; " +
+            "fi && " +
             "if [ ! -e \"$CH/usr/sbin/policy-rc.d\" ]; then printf '#!/bin/sh\\nexit 101\\n' > \"$CH/usr/sbin/policy-rc.d\" && chmod 755 \"$CH/usr/sbin/policy-rc.d\"; fi";
     }
 

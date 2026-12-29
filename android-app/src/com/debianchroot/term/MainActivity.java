@@ -436,6 +436,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         mSettings = new TerminalSettings(this);
+        String nativeDir = getApplicationInfo() != null ? getApplicationInfo().nativeLibraryDir : null;
+        if (nativeDir != null && !nativeDir.isEmpty()) {
+            ChrootManager.setRuntimeHelperPath(new File(nativeDir, "libdebianterm_rt.so").getAbsolutePath());
+        }
         mSplashStartMs = SystemClock.uptimeMillis();
         setContentView(buildRootLayout());
         startSplashPixelAnimation();
@@ -3484,6 +3488,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         updateDesktopInstallButton();
         renderUnifiedSpaces(r);
 
+        if (r != null && r.hasRoot && r.rootStatus != null && r.rootStatus.entryScriptExists) {
+            ChrootManager.upgradeGeneratedEntryScriptIfOutdatedAsync(
+                mSettings.getChrootPath(), mSettings.getEntryScriptPath());
+            for (RootContainerManager.ContainerSpec spec : mSettings.getAllRootContainers()) {
+                if (!spec.isDefaultLegacy) {
+                    RootContainerManager.upgradeManagedContainerScriptIfOutdatedAsync(spec);
+                }
+            }
+        }
+
         if (mDashAutoEnterSwitch != null) {
             mDashAutoEnterSwitch.setChecked(mSettings.isAutoEnterTerminal());
         }
@@ -3555,7 +3569,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.debianPrettyName : "");
                 String releaseShort = !pretty.isEmpty()
                     ? DebianUpgradeManager.shortDisplayName(pretty)
-                    : ("trixie".equalsIgnoreCase(spec.release) ? "Debian 13" : "Debian 12");
+                    : ChrootInstaller.distroDisplayName(spec.release);
                 String engineBadge;
                 String badgeFill;
                 String badgeStroke;
@@ -3580,24 +3594,58 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 int mounts = (st != null)
                     ? st.activeMountsCount
                     : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.activeMounts.size() : 0);
+                int procCnt = (st != null && st.activeProcessCount > 0)
+                    ? st.activeProcessCount
+                    : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.activeProcessCount : 0);
+                int orphanCnt = (st != null && st.orphanProcessCount > 0)
+                    ? st.orphanProcessCount
+                    : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.orphanProcessCount : 0);
+                long memKb = (st != null && st.memoryRssKb > 0)
+                    ? st.memoryRssKb
+                    : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.memoryRssKb : 0L);
+
                 String subtitle;
+                boolean telemetryClickable = false;
                 if (!installed) {
                     subtitle = tr("Pendiente · ", "Not installed · ") + (spec.isImageContainer() ? spec.imagePath : spec.rootfsPath);
                 } else {
                     StringBuilder sb = new StringBuilder();
-                    sb.append(pretty.isEmpty() ? releaseShort : pretty);
+                    String memStr = ChrootManager.formatMemoryKb(memKb);
                     String sizeStr = (st != null && !st.sizeSummary.isEmpty())
                         ? st.sizeSummary
                         : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.rootfsSizeSummary : "");
-                    if (!sizeStr.isEmpty()) sb.append(" · ").append(sizeStr);
-                    if (mounts > 0) sb.append(" · ").append(mounts).append(tr(" montajes", " mounts"));
+                    if (!memStr.isEmpty()) {
+                        sb.append(memStr).append(" RAM");
+                    }
+                    if (procCnt > 0) {
+                        if (sb.length() > 0) sb.append(" · ");
+                        sb.append(procCnt).append(" procs");
+                        telemetryClickable = true;
+                    }
+                    if (orphanCnt > 0) {
+                        if (sb.length() > 0) sb.append(" · ");
+                        sb.append("⚠ ").append(orphanCnt).append(tr(" huérf.", " orph."));
+                    }
+                    if (mounts > 0) {
+                        if (sb.length() > 0) sb.append(" · ");
+                        sb.append(mounts).append(tr(" montajes", " mounts"));
+                    }
+                    if (!sizeStr.isEmpty()) {
+                        if (sb.length() > 0) sb.append(" · ");
+                        sb.append(sizeStr);
+                    }
+                    if (sb.length() == 0) {
+                        sb.append(tr("Detenido · Listo", "Stopped · Ready"));
+                    } else if (telemetryClickable) {
+                        sb.append(" ›");
+                    }
                     subtitle = sb.toString();
                 }
 
                 boolean hasActiveSession = installed && !guiMode && mService != null
                     && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT) != null
                     && spec.id.equals(mSettings.getActiveRootContainerId());
-                String dotHex = !installed ? "#484F58" : ((hasActiveSession || mounts > 0) ? "#3FB950" : "#58A6FF");
+                String dotHex = !installed ? "#484F58" : ((hasActiveSession || procCnt > 0 || mounts > 0) ? "#3FB950" : "#58A6FF");
 
                 String primaryLabel;
                 String primaryColor = "#D70A53";
@@ -3615,6 +3663,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
                 final RootContainerManager.ContainerRuntimeStatus finalSt = st;
                 final boolean finalInstalled = installed;
+                final String procSessionDir = spec.isDefaultLegacy
+                    ? ("/data/local/debian".equals(spec.rootfsPath) ? "/dev/chroot_sessions" : "")
+                    : ("/dev/chroot_sessions/dt_" + spec.id);
+                Runnable onTelemetryClick = telemetryClickable
+                    ? () -> showChrootProcessesDialog(spec.name, spec.rootfsPath, procSessionDir)
+                    : null;
                 mDashSpacesContainer.addView(buildUnifiedSpaceCard(
                     spec.name,
                     dotHex,
@@ -3623,6 +3677,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     badgeStroke,
                     badgeTextCol,
                     subtitle,
+                    onTelemetryClick,
                     primaryLabel,
                     primaryColor,
                     true,
@@ -3696,14 +3751,14 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             if (!installed) {
                 subtitle = tr("Pendiente · Sin Root", "Not installed · Rootless");
             } else {
-                StringBuilder sb = new StringBuilder();
-                sb.append(pretty.isEmpty() ? releaseShort : pretty);
                 String sizeStr = (pst != null && !pst.rootfsSizeSummary.isEmpty())
                     ? pst.rootfsSizeSummary
                     : (pspec.isDefaultLegacy && r.prootStatus != null ? r.prootStatus.rootfsSizeSummary : "");
-                if (!sizeStr.isEmpty()) sb.append(" · ").append(sizeStr);
-                sb.append(tr(" · Sin Root", " · Rootless"));
-                subtitle = sb.toString();
+                if (!sizeStr.isEmpty()) {
+                    subtitle = tr("Sin Root · ", "Rootless · ") + sizeStr;
+                } else {
+                    subtitle = tr("Sin Root · Listo", "Rootless · Ready");
+                }
             }
 
             boolean hasActiveSession = installed && !guiMode && mService != null
@@ -3735,6 +3790,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 "#238636",
                 "#3FB950",
                 subtitle,
+                null,
                 enabled ? primaryLabel : tr("Sin binario PRoot", "Missing PRoot binary"),
                 enabled ? primaryColor : "#30363D",
                 enabled,
@@ -3838,6 +3894,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         String badgeStrokeHex,
         String badgeTextHex,
         String subtitle,
+        Runnable onTelemetryClick,
         String primaryLabel,
         String primaryColorHex,
         boolean primaryEnabled,
@@ -3862,13 +3919,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         TextView nameTv = new TextView(this);
         nameTv.setText(name);
         nameTv.setTextColor(Color.parseColor("#E6EDF3"));
-        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         nameTv.setTypeface(Typeface.DEFAULT_BOLD);
         nameTv.setSingleLine(true);
         nameTv.setEllipsize(TextUtils.TruncateAt.END);
         topRow.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView badgeTv = makeTonalBadge(badgeText, badgeFillHex, badgeStrokeHex, badgeTextHex);
+        badgeTv.setSingleLine(true);
+        badgeTv.setEllipsize(TextUtils.TruncateAt.END);
+        badgeTv.setMaxWidth(dp(175));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bLp.leftMargin = dp(8);
@@ -3877,11 +3937,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         TextView subTv = new TextView(this);
         subTv.setText(subtitle);
-        subTv.setTextColor(Color.parseColor("#8B949E"));
+        subTv.setTextColor(Color.parseColor(onTelemetryClick != null ? "#9EA7B3" : "#8B949E"));
         subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        subTv.setSingleLine(true);
+        subTv.setMaxLines(2);
+        subTv.setLineSpacing(dp(2), 1f);
         subTv.setEllipsize(TextUtils.TruncateAt.END);
-        subTv.setPadding(dp(16), dp(4), 0, dp(10));
+        subTv.setPadding(dp(14), dp(5), 0, dp(10));
+        if (onTelemetryClick != null) {
+            subTv.setClickable(true);
+            subTv.setOnClickListener(v -> onTelemetryClick.run());
+        }
         card.addView(subTv);
 
         LinearLayout btnRow = new LinearLayout(this);
@@ -4050,76 +4115,89 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(14), dp(18), dp(10));
+        content.setBackgroundColor(Color.parseColor("#0D1117"));
+        content.setPadding(dp(14), dp(12), dp(14), dp(10));
 
-        TextView nameLbl = new TextView(this);
-        nameLbl.setText(tr("Nombre del espacio:", "Space name:"));
-        nameLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        content.addView(nameLbl);
-
+        LinearLayout nameCard = makeDialogSectionCard(content, tr("NOMBRE DEL ESPACIO", "SPACE NAME"));
         final EditText nameEdit = new EditText(this);
         nameEdit.setSingleLine(true);
-        nameEdit.setHint(tr("Ej: Debian 13 Trabajo, Lab Python...", "e.g. Debian 13 Work, Python Lab..."));
-        content.addView(nameEdit);
+        nameEdit.setTextColor(Color.parseColor("#E6EDF3"));
+        nameEdit.setHintTextColor(Color.parseColor("#6E7681"));
+        nameEdit.setHint(tr("Ej: Debian 13 Trabajo, Ubuntu Dev, Alpine...", "e.g. Debian 13 Work, Ubuntu Dev, Alpine..."));
+        nameCard.addView(nameEdit);
 
         final TextView previewTv = new TextView(this);
         previewTv.setTypeface(Typeface.MONOSPACE);
         previewTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         previewTv.setTextColor(Color.parseColor("#79C0FF"));
-        previewTv.setPadding(0, dp(4), 0, dp(10));
-        content.addView(previewTv);
+        previewTv.setPadding(0, dp(4), 0, 0);
+        nameCard.addView(previewTv);
 
-        TextView relLbl = new TextView(this);
-        relLbl.setText(tr("Imagen Debian:", "Debian image:"));
-        relLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        content.addView(relLbl);
-
+        LinearLayout distroCard = makeDialogSectionCard(content, tr("DISTRIBUCIÓN LINUX", "LINUX DISTRIBUTION"));
+        final String[] distroIds = {
+            ChrootInstaller.DISTRO_DEBIAN_13,
+            ChrootInstaller.DISTRO_DEBIAN_12,
+            ChrootInstaller.DISTRO_UBUNTU_24,
+            ChrootInstaller.DISTRO_ALPINE_LATEST,
+            ChrootInstaller.DISTRO_ARCH_CURRENT
+        };
+        final String[] distroLabels = {
+            "Debian 13 (Trixie)",
+            "Debian 12 (Bookworm)",
+            "Ubuntu 24.04 LTS (Noble)",
+            tr("Alpine Linux (ultra-ligero ~4 MB)", "Alpine Linux (ultra-light ~4 MB)"),
+            "Arch Linux (Rolling)"
+        };
+        final String[] distroSlugs = { "debian-13", "debian-12", "ubuntu-24", "alpine", "arch" };
         final RadioGroup relGroup = new RadioGroup(this);
-        relGroup.setOrientation(LinearLayout.HORIZONTAL);
-        final RadioButton rb13 = new RadioButton(this);
-        rb13.setId(View.generateViewId());
-        rb13.setText("Debian 13 (Trixie)");
-        final RadioButton rb12 = new RadioButton(this);
-        rb12.setId(View.generateViewId());
-        rb12.setText("Debian 12 (Bookworm)");
-        relGroup.addView(rb13);
-        relGroup.addView(rb12);
-        rb13.setChecked(true);
-        content.addView(relGroup);
+        relGroup.setOrientation(LinearLayout.VERTICAL);
+        final RadioButton[] distroBtns = new RadioButton[distroIds.length];
+        for (int i = 0; i < distroIds.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(distroLabels[i]);
+            rb.setTextColor(Color.parseColor("#E6EDF3"));
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            distroBtns[i] = rb;
+            relGroup.addView(rb);
+        }
+        distroBtns[0].setChecked(true);
+        distroCard.addView(relGroup);
 
-        TextView engLbl = new TextView(this);
-        engLbl.setText(tr("Motor y almacenamiento:", "Engine & storage:"));
-        engLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        engLbl.setPadding(0, dp(10), 0, dp(4));
-        content.addView(engLbl);
-
+        LinearLayout engCard = makeDialogSectionCard(content, tr("MOTOR Y ALMACENAMIENTO", "ENGINE & STORAGE"));
         final RadioGroup engGroup = new RadioGroup(this);
         engGroup.setOrientation(LinearLayout.VERTICAL);
 
         final RadioButton rbRootImg = new RadioButton(this);
         rbRootImg.setId(View.generateViewId());
+        rbRootImg.setTextColor(Color.parseColor(hasRoot ? "#E6EDF3" : "#6E7681"));
+        rbRootImg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         rbRootImg.setText(hasRoot
-            ? tr("Root • Disco .img (ext4 sparse)\nArchivo portable aislado, fácil de clonar o eliminar.",
-                 "Root • Disk .img (sparse ext4)\nIsolated portable file, easy to clone or delete.")
-            : tr("Root • Disco .img (requiere permisos Root)", "Root • Disk .img (requires Root permissions)"));
+            ? tr("Root · Disco .img (ext4 sparse)\nArchivo portable aislado, fácil de clonar o eliminar.",
+                 "Root · Disk .img (sparse ext4)\nIsolated portable file, easy to clone or delete.")
+            : tr("Root · Disco .img (requiere permisos Root)", "Root · Disk .img (requires Root permissions)"));
         rbRootImg.setEnabled(hasRoot);
         rbRootImg.setPadding(0, dp(4), 0, dp(6));
 
         final RadioButton rbRootDir = new RadioButton(this);
         rbRootDir.setId(View.generateViewId());
+        rbRootDir.setTextColor(Color.parseColor(hasRoot ? "#E6EDF3" : "#6E7681"));
+        rbRootDir.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         rbRootDir.setText(hasRoot
-            ? tr("Root • Carpeta nativa (DIR + Namespaces)\nTamaño dinámico sin límite fijo y máximo rendimiento.",
-                 "Root • Native directory (DIR + Namespaces)\nDynamic size with no fixed limit and maximum performance.")
-            : tr("Root • Carpeta nativa (requiere permisos Root)", "Root • Native directory (requires Root permissions)"));
+            ? tr("Root · Carpeta nativa (DIR + Namespaces)\nTamaño dinámico sin límite fijo y máximo rendimiento.",
+                 "Root · Native directory (DIR + Namespaces)\nDynamic size with no fixed limit and maximum performance.")
+            : tr("Root · Carpeta nativa (requiere permisos Root)", "Root · Native directory (requires Root permissions)"));
         rbRootDir.setEnabled(hasRoot);
         rbRootDir.setPadding(0, dp(4), 0, dp(6));
 
         final RadioButton rbProot = new RadioButton(this);
         rbProot.setId(View.generateViewId());
+        rbProot.setTextColor(Color.parseColor(hasProot ? "#E6EDF3" : "#6E7681"));
+        rbProot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         rbProot.setText(hasProot
-            ? tr("Sin Root • PRoot (espacio privado de la app)\nNo requiere root ni modifica el sistema Android.",
-                 "Rootless • PRoot (private app storage)\nRequires no root and does not modify Android.")
-            : tr("Sin Root • PRoot (binario no disponible)", "Rootless • PRoot (binary unavailable)"));
+            ? tr("Sin Root · PRoot (espacio privado de la app)\nNo requiere root ni modifica el sistema Android.",
+                 "Rootless · PRoot (private app storage)\nRequires no root and does not modify Android.")
+            : tr("Sin Root · PRoot (binario no disponible)", "Rootless · PRoot (binary unavailable)"));
         rbProot.setEnabled(hasProot);
         rbProot.setPadding(0, dp(4), 0, dp(6));
 
@@ -4131,14 +4209,16 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         } else {
             rbProot.setChecked(true);
         }
-        content.addView(engGroup);
+        engCard.addView(engGroup);
 
         final LinearLayout sizeBox = new LinearLayout(this);
         sizeBox.setOrientation(LinearLayout.VERTICAL);
-        sizeBox.setPadding(0, dp(6), 0, dp(6));
+        sizeBox.setPadding(0, dp(6), 0, dp(4));
 
         TextView sizeLbl = new TextView(this);
-        sizeLbl.setText(tr("Capacidad máxima .img (asignación sparse):", "Max .img capacity (sparse allocation):"));
+        sizeLbl.setText(tr("Capacidad máxima .img (sparse):", "Max .img capacity (sparse):"));
+        sizeLbl.setTextColor(Color.parseColor("#8B949E"));
+        sizeLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         sizeLbl.setTypeface(Typeface.DEFAULT_BOLD);
         sizeBox.addView(sizeLbl);
 
@@ -4150,6 +4230,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             RadioButton rb = new RadioButton(this);
             rb.setId(View.generateViewId());
             rb.setText(RootContainerManager.formatSizeMb(presetMbs[i]));
+            rb.setTextColor(Color.parseColor("#E6EDF3"));
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             sizeBtns[i] = rb;
             sizeGroup.addView(rb);
             if (presetMbs[i] == RootContainerManager.DEFAULT_IMAGE_SIZE_MB) {
@@ -4157,19 +4239,28 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             }
         }
         sizeBox.addView(sizeGroup);
-        content.addView(sizeBox);
+        engCard.addView(sizeBox);
 
         final Switch nsSwitch = new Switch(this);
         nsSwitch.setText(tr("Aislamiento con Namespaces Linux (PID / UTS / IPC / Mount)", "Linux Namespaces isolation (PID / UTS / IPC / Mount)"));
+        nsSwitch.setTextColor(Color.parseColor("#C9D1D9"));
+        nsSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         nsSwitch.setChecked(true);
-        nsSwitch.setPadding(0, dp(8), 0, dp(4));
-        content.addView(nsSwitch);
+        nsSwitch.setPadding(0, dp(6), 0, dp(2));
+        engCard.addView(nsSwitch);
 
         final List<RootContainerManager.ContainerSpec> existingRoot = mSettings.getAllRootContainers();
         final List<ProotSpaceManager.ProotSpaceSpec> existingProot = mSettings.getAllProotSpaces();
         final Runnable updatePreview = () -> {
+            int selIdx = 0;
+            for (int i = 0; i < distroBtns.length; i++) {
+                if (distroBtns[i].isChecked()) {
+                    selIdx = i;
+                    break;
+                }
+            }
             String raw = nameEdit.getText().toString().trim();
-            String fallback = rb13.isChecked() ? "debian-13" : "debian-12";
+            String fallback = distroSlugs[selIdx];
             boolean isImg = rbRootImg.isChecked();
             boolean isProot = rbProot.isChecked();
             sizeBox.setVisibility(isImg ? View.VISIBLE : View.GONE);
@@ -4198,13 +4289,20 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         scroll.addView(content);
 
         new AlertDialog.Builder(this)
-            .setTitle(tr("+ Nuevo espacio Debian", "+ New Debian space"))
+            .setTitle(tr("+ Nuevo espacio Linux", "+ New Linux space"))
             .setView(scroll)
             .setPositiveButton(tr("Crear e instalar", "Create & install"), (d, w) -> {
+                int selIdx = 0;
+                for (int i = 0; i < distroBtns.length; i++) {
+                    if (distroBtns[i].isChecked()) {
+                        selIdx = i;
+                        break;
+                    }
+                }
+                String release = distroIds[selIdx];
                 String displayName = nameEdit.getText().toString().trim();
-                String release = rb13.isChecked() ? "trixie" : "bookworm";
                 if (displayName.isEmpty()) {
-                    displayName = "trixie".equals(release) ? "Debian 13" : "Debian 12";
+                    displayName = ChrootInstaller.distroDisplayName(release);
                 }
                 if (rbProot.isChecked()) {
                     String uniqueId = ProotSpaceManager.ensureUniqueSpaceId(displayName, mSettings.getAllProotSpaces());
@@ -4536,6 +4634,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     sb.append(trf(" [%d namespaces]", " [%d namespaces]", s.mountNamespaceCount));
                 }
             }
+            if (s.memoryRssKb > 0) {
+                sb.append('\n').append("RAM:      ").append(ChrootManager.formatMemoryKb(s.memoryRssKb));
+            }
         }
         return sb.toString();
     }
@@ -4742,17 +4843,35 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         LinearLayout actionsCard = makeDialogSectionCard(content, tr("ACCIONES", "ACTIONS"));
 
         if (mLastReport.rootStatus.rootfsExists && mLastReport.hasRoot) {
+            LinearLayout topActRow = new LinearLayout(this);
+            topActRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            topLp.bottomMargin = dp(8);
+
+            Button procsBtn = makeActionButton(
+                tr("Procesos y RAM", "Processes & RAM"), "#238636", v -> {
+                    if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                    showChrootProcessesDialog(tr("Sistema principal", "Main system"), mSettings.getChrootPath(), null);
+                });
+            procsBtn.setMinHeight(0);
+            procsBtn.setMinimumHeight(dp(38));
+
             Button upgradeRootBtn = makeActionButton(
-                tr("Actualizar Debian (paquetes / versión)", "Upgrade Debian (packages / release)"), "#1F6FEB", v -> {
+                tr("Actualizar Debian", "Upgrade Debian"), "#1F6FEB", v -> {
                     if (dlgHolder[0] != null) dlgHolder[0].dismiss();
                     showDebianUpgradeDialog(true);
                 });
             upgradeRootBtn.setMinHeight(0);
             upgradeRootBtn.setMinimumHeight(dp(38));
-            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            upLp.bottomMargin = dp(8);
-            actionsCard.addView(upgradeRootBtn, upLp);
+
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tl.rightMargin = dp(4);
+            LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            trp.leftMargin = dp(4);
+            topActRow.addView(procsBtn, tl);
+            topActRow.addView(upgradeRootBtn, trp);
+            actionsCard.addView(topActRow, topLp);
         }
 
         // Row 1: Clean orphans | Stop & unmount
@@ -5295,6 +5414,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
 
         if (mLastReport.hasRoot && st.exists) {
+            labels.add(tr("Procesos y RAM (en vivo)", "Processes & RAM (live)"));
+            actions.add(() -> {
+                String sessDir = spec.isDefaultLegacy ? null : ("/dev/chroot_sessions/dt_" + spec.id);
+                showChrootProcessesDialog(spec.name, spec.rootfsPath, sessDir);
+            });
+
             labels.add(tr("⬆ Actualizar Debian (paquetes / versión)", "⬆ Upgrade Debian (packages / release)"));
             actions.add(() -> {
                 if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
@@ -5388,6 +5513,201 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             .setItems(labels.toArray(new String[0]), (d, idx) -> actions.get(idx).run())
             .setNegativeButton(tr("Cancelar", "Cancel"), null)
             .show();
+    }
+
+    private void showChrootProcessesDialog(final String spaceName, final String chrootPath, final String sessionDir) {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(Color.parseColor("#0D1117"));
+        outer.setPadding(dp(12), dp(12), dp(12), dp(10));
+
+        final TextView summaryTv = new TextView(this);
+        summaryTv.setText(tr("Escaneando procesos...", "Scanning processes..."));
+        summaryTv.setTextColor(Color.parseColor("#C9D1D9"));
+        summaryTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        summaryTv.setTypeface(Typeface.MONOSPACE);
+        summaryTv.setPadding(dp(10), dp(8), dp(10), dp(8));
+        summaryTv.setBackground(makeRoundedBg("#161B22", "#30363D", 8));
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.bottomMargin = dp(8);
+        outer.addView(summaryTv, sLp);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arLp.bottomMargin = dp(8);
+
+        final Button refreshBtn = makeOutlinedActionButton(tr("↻ Actualizar", "↻ Refresh"), "#79C0FF", null);
+        final Button cleanBtn = makeOutlinedActionButton(tr("Limpiar huérfanos", "Clean orphans"), "#E3B341", null);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        al.rightMargin = dp(4);
+        LinearLayout.LayoutParams ar = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        ar.leftMargin = dp(4);
+        actionRow.addView(refreshBtn, al);
+        actionRow.addView(cleanBtn, ar);
+        outer.addView(actionRow, arLp);
+
+        ScrollView scroll = new ScrollView(this);
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listBox);
+        outer.addView(scroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
+
+        final Runnable[] loadRef = new Runnable[1];
+        loadRef[0] = () -> {
+            refreshBtn.setEnabled(false);
+            summaryTv.setText(tr("Escaneando procesos...", "Scanning processes..."));
+            mBgExecutor.execute(() -> {
+                final ChrootManager.ProcessListResult res = ChrootManager.inspectChrootProcesses(chrootPath, sessionDir);
+                runOnUiThread(() -> {
+                    refreshBtn.setEnabled(true);
+                    listBox.removeAllViews();
+                    String ramStr = res.totalRssKb > 0 ? ChrootManager.formatMemoryKb(res.totalRssKb) : "0 MB";
+                    String rtTag = res.usedNativeRuntime ? " · Rust RT" : "";
+                    summaryTv.setText(trf(
+                        "Procesos: %d · RAM: %s · Huérfanos: %d · NS: %d%s",
+                        "Procs: %d · RAM: %s · Orphans: %d · NS: %d%s",
+                        res.processes.size(), ramStr, res.orphanCount, res.mountNamespaceCount, rtTag));
+                    cleanBtn.setEnabled(res.orphanCount > 0);
+
+                    if (res.processes.isEmpty()) {
+                        TextView empty = new TextView(MainActivity.this);
+                        empty.setText(tr("No hay procesos activos en este espacio.", "No active processes in this space."));
+                        empty.setTextColor(Color.parseColor("#8B949E"));
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                        empty.setPadding(dp(8), dp(14), dp(8), dp(14));
+                        listBox.addView(empty);
+                        return;
+                    }
+
+                    for (final ChrootManager.ChrootProcessInfo p : res.processes) {
+                        LinearLayout card = new LinearLayout(MainActivity.this);
+                        card.setOrientation(LinearLayout.HORIZONTAL);
+                        card.setGravity(Gravity.CENTER_VERTICAL);
+                        card.setBackground(makeRoundedBg("#161B22", "#30363D", 8));
+                        card.setPadding(dp(10), dp(8), dp(8), dp(8));
+                        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        cLp.bottomMargin = dp(6);
+
+                        LinearLayout infoCol = new LinearLayout(MainActivity.this);
+                        infoCol.setOrientation(LinearLayout.VERTICAL);
+
+                        LinearLayout titleRow = new LinearLayout(MainActivity.this);
+                        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+                        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                        TextView commTv = new TextView(MainActivity.this);
+                        commTv.setText(p.comm + "  #" + p.pid);
+                        commTv.setTextColor(Color.parseColor("#E6EDF3"));
+                        commTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                        commTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                        commTv.setSingleLine(true);
+                        commTv.setEllipsize(TextUtils.TruncateAt.END);
+                        titleRow.addView(commTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        String roleLabel;
+                        String rFill;
+                        String rStroke;
+                        String rText;
+                        if ("zombie-ns".equals(p.role)) {
+                            roleLabel = tr("Zombi NS", "Zombie NS");
+                            rFill = "#2B1114"; rStroke = "#F85149"; rText = "#FF7B72";
+                        } else if ("orphan".equals(p.role)) {
+                            roleLabel = tr("Huérfano", "Orphan");
+                            rFill = "#1B170A"; rStroke = "#9E6A03"; rText = "#E3B341";
+                        } else if ("daemon".equals(p.role)) {
+                            roleLabel = "Daemon";
+                            rFill = "#11281B"; rStroke = "#238636"; rText = "#3FB950";
+                        } else {
+                            roleLabel = tr("Activo", "Active");
+                            rFill = "#122138"; rStroke = "#1F6FEB"; rText = "#79C0FF";
+                        }
+                        TextView roleBadge = makeTonalBadge(roleLabel, rFill, rStroke, rText);
+                        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rbLp.leftMargin = dp(6);
+                        titleRow.addView(roleBadge, rbLp);
+                        infoCol.addView(titleRow);
+
+                        String pRam = p.rssKb > 0 ? ChrootManager.formatMemoryKb(p.rssKb) : "<1 MB";
+                        TextView cmdTv = new TextView(MainActivity.this);
+                        cmdTv.setText(pRam + " · " + p.cmdline);
+                        cmdTv.setTextColor(Color.parseColor("#8B949E"));
+                        cmdTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                        cmdTv.setTypeface(Typeface.MONOSPACE);
+                        cmdTv.setMaxLines(2);
+                        cmdTv.setEllipsize(TextUtils.TruncateAt.END);
+                        cmdTv.setPadding(0, dp(3), 0, 0);
+                        infoCol.addView(cmdTv);
+
+                        card.addView(infoCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        TextView killBtn = new TextView(MainActivity.this);
+                        killBtn.setText("✕");
+                        killBtn.setTextColor(Color.parseColor("#FF7B72"));
+                        killBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                        killBtn.setGravity(Gravity.CENTER);
+                        killBtn.setPadding(dp(10), dp(6), dp(8), dp(6));
+                        killBtn.setOnClickListener(v -> {
+                            Runnable doKill = () -> mBgExecutor.execute(() -> {
+                                ChrootManager.ExecResult kr = ChrootManager.killChrootProcess(chrootPath, p.pid);
+                                runOnUiThread(() -> {
+                                    Toast.makeText(MainActivity.this,
+                                        kr.isOk()
+                                            ? trf("Proceso #%d terminado.", "Process #%d terminated.", p.pid)
+                                            : "Error: " + (kr.stderr.isEmpty() ? kr.stdout : kr.stderr),
+                                        Toast.LENGTH_SHORT).show();
+                                    loadRef[0].run();
+                                    runRequirementsCheckAsync(false, true);
+                                });
+                            });
+                            if ("daemon".equals(p.role)) {
+                                new AlertDialog.Builder(MainActivity.this)
+                                    .setTitle(trf("¿Detener daemon %s (#%d)?", "Stop daemon %s (#%d)?", p.comm, p.pid))
+                                    .setMessage(tr("Este proceso está marcado como servicio persistente.", "This process is marked as a persistent service."))
+                                    .setPositiveButton(tr("Detener", "Stop"), (d2, w2) -> doKill.run())
+                                    .setNegativeButton(tr("Cancelar", "Cancel"), null)
+                                    .show();
+                            } else {
+                                doKill.run();
+                            }
+                        });
+                        card.addView(killBtn);
+                        listBox.addView(card, cLp);
+                    }
+                });
+            });
+        };
+
+        refreshBtn.setOnClickListener(v -> loadRef[0].run());
+        cleanBtn.setOnClickListener(v -> {
+            cleanBtn.setEnabled(false);
+            mBgExecutor.execute(() -> {
+                ChrootManager.ExecResult cr = ChrootManager.cleanupChrootOrphans(chrootPath, "");
+                int reaped = ChrootManager.parseReapedCount(cr.stdout);
+                runOnUiThread(() -> {
+                    Toast.makeText(MainActivity.this,
+                        reaped > 0
+                            ? trf("Limpiados %d proceso(s) huérfano(s).", "Cleaned %d orphan process(es).", reaped)
+                            : tr("Sin procesos huérfanos que limpiar.", "No orphan processes to clean."),
+                        Toast.LENGTH_SHORT).show();
+                    loadRef[0].run();
+                    runRequirementsCheckAsync(false, true);
+                });
+            });
+        });
+
+        new AlertDialog.Builder(this)
+            .setTitle(spaceName + " — " + tr("Procesos y RAM", "Processes & RAM"))
+            .setView(outer)
+            .setPositiveButton(tr("Cerrar", "Close"), null)
+            .show();
+
+        loadRef[0].run();
     }
 
     private void showCreateContainerDialog(final AlertDialog parentDialog, final Runnable onCreated) {

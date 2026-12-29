@@ -5,6 +5,7 @@ members = [
     "crates/debianterm-pty",
     "crates/debianterm-cli",
     "crates/debianterm-jni",
+    "crates/debianterm-rt",
 ]
 
 [profile.release]

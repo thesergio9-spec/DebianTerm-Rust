@@ -35,7 +35,7 @@ public final class ProotSpaceManager {
             this.name = (name != null && !name.trim().isEmpty())
                 ? name.trim()
                 : (isDefaultLegacy ? "Debian PRoot" : this.id);
-            this.release = "trixie".equals(release) ? "trixie" : TerminalSettings.DEFAULT_DEBIAN_RELEASE;
+            this.release = ChrootInstaller.normalizeDistroRelease(release);
         }
 
         public File getRootfsDir(Context context) {
@@ -79,7 +79,7 @@ public final class ProotSpaceManager {
         }
 
         public String getReleaseDisplay() {
-            return "trixie".equalsIgnoreCase(release) ? "Debian 13" : "Debian 12";
+            return ChrootInstaller.distroDisplayName(release);
         }
 
         public ProotSpaceSpec withRelease(String newRelease) {

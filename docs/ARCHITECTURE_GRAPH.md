@@ -1,11 +1,11 @@
 # DebianTerm — Grafo de arquitectura y revisión
 
 - **Repositorio:** `/root/debian-termux-rs` (edición Rust-Hybrid, la activa)
-- **Commit base:** `v2.5.13-rust` (`versionCode 26`) — rediseño limpio de interfaz y menús GitHub/Debian Dark (Home con punto de estado y badges tonales, barra superior de terminal compacta con menú `⋮`, Drawer sin diálogos anidados, Ajustes en 3 pestañas y gestión Root unificada) + detección root/chroot rápida en una sola pasada (2026-12-29)
-- **Fecha:** 2026-12-13
-- **Tamaño:** 52 archivos Java (~34,8k LOC) + 43 archivos Rust (~10,5k LOC)
-- **Grafo graphify:** 3.185 nodos · 9.207 aristas · 114 comunidades · **0 ciclos de imports**
-- **Frescura:** reconstruido con `graphify update .` el 2026-12-13
+- **Commit base:** `v2.6.0-rust` (`versionCode 27`) — runtime nativo Safe Rust estático (`crates/debianterm-rt` → `libdebianterm_rt.so` `arm64-v8a`/`armeabi-v7a`: `inspect`, `inspect-all`, `procs`, `cleanup`, `kill`, `session-exit`, `kill-tree`), inicio/cierre ultrarrápido de sesiones (`# DT-ENTRY-V2`, `session-exit` en `27 ms`, round-trip `204 ms`), telemetría RAM/procesos en vivo + inspector `Procesos y RAM`, y catálogo Multi-Distro (Debian 13/12, Ubuntu 24.04 LTS, Alpine, Arch Linux) para Root y PRoot (2026-12-29)
+- **Fecha:** 2026-12-29
+- **Tamaño:** 52 archivos Java (~35,9k LOC) + 47 archivos Rust (~12,2k LOC)
+- **Grafo graphify:** 3.307 nodos · 9.644 aristas · 115 comunidades · **0 ciclos de imports**
+- **Frescura:** reconstruido con `graphify update .` el 2026-12-29
 
 ---
 
@@ -15,7 +15,7 @@
 flowchart TB
 
   subgraph UI["Android · UI"]
-    MA["MainActivity<br/>8.533 LOC · 255 aristas"]
+    MA["MainActivity<br/>9.236 LOC · 262 aristas"]
     TV["TerminalView<br/>+ TerminalRenderer"]
     LORIE["LorieView<br/>X11"]
     VNC["VncCanvasView"]
@@ -58,6 +58,7 @@ flowchart TB
     RFB["rfb"]
     TERM["terminal"]
     PTY["debianterm-pty"]
+    RT["debianterm-rt<br/>libdebianterm_rt.so (musl)"]
     CLI["debianterm-cli"]
   end
 
@@ -115,6 +116,9 @@ flowchart TB
   CORE --> TERM
   CLI --> CORE
 
+  CM --> RT
+  RCM --> RT
+  RT --> CHROOT
   CM --> CHROOT
   PM --> PROOT
   DM --> X11
@@ -137,6 +141,7 @@ flowchart LR
   CLI["debianterm-cli<br/>parity + bench"]
   JNI["debianterm-jni<br/>cdylib · 44 exports"]
   PTY["debianterm-pty<br/>/dev/ptmx · fork/execve"]
+  RT["debianterm-rt · forbid unsafe<br/>procfs · inspect · reap (musl)"]
 
   subgraph COREBOX["debianterm-core · forbid unsafe"]
     SIX["sixel<br/>decoder · palette"]
@@ -212,19 +217,18 @@ sequenceDiagram
   participant D as Debian chroot
 
   U->>A: Abre terminal / espacio
-  A->>S: exec su -mm -c debian (namespace global)
-  S->>K: is_mounted (/proc/mounts) + mount bind /dev, devpts, proc, sys, tmp, shm, sdcard, external_sd
-  S->>S: register_session (PID + starttime) + DEBIANTERM_SESSION_ID
-  S->>D: chroot setsid -w -c /bin/bash -l
+  A->>S: exec su -mm -c 'export DEBIANTERM_RT=...; exec debian' (namespace global)
+  S->>K: fast mount_chroot (1 lectura /proc/mounts -> <5 ms si ya montado)
+  S->>S: register_session (PID + starttime) + DEBIANTERM_SESSION_ID + auto-detect shell (bash/ash/sh)
+  S->>D: chroot setsid -w -c "$_GSH" -l
   D-->>U: shell listo
 
-  U->>A: Cierra terminal / app
-  A->>S: finishGracefully (SIGHUP/SIGTERM + fallback su tree si EPERM en KSU)
-  S->>S: trap cleanup_session (trap '' HUP INT TERM)
-  S->>S: cleanup_session_procs (reap efímeros del SESSION_ID, respeta keepalive)
-  S->>S: si 0 sesiones vivas -> cleanup_orphans (opencode-pty/opencode+hijos/sesiones muertas/zombis 0-mount)
-  S->>K: si 0 procesos en CHROOT (o stop/umount) -> umount limpio (sin romper daemons persistentes)
-  Note over S,D: ✅ Endurecido: namespace único (-mm), cierre real UID 0,<br/>limpieza en 3 niveles y guarda anti-zombi antes de desmontar.
+  U->>A: Escribe exit o cierra pestaña
+  A->>S: si exit limpio -> 0 hilos extra; si cierre forzado -> libdebianterm_rt.so kill-tree (~42 ms)
+  S->>S: trap cleanup_session -> libdebianterm_rt.so session-exit (~27 ms, 1 pasada nativa /proc)
+  S->>S: borra marcador + reap sesión + reap huérfanos si 0 sesiones (respeta daemons/keepalive)
+  S->>K: si SHOULD_UMOUNT=1 (0 procesos vivos) -> desmonta solo mounts activos emitidos (UMOUNT=)
+  Note over S,D: ✅ v2.6.0-rust: namespace único (-mm), runtime Safe Rust estático,<br/>auto-upgrade # DT-ENTRY-V2 y round-trip inicio+exec+exit en ~204 ms.
 ```
 
 ### Bugs confirmados en producción y endurecimiento aplicado
@@ -261,6 +265,7 @@ sequenceDiagram
 | **P7** | Valores por defecto que calientan el equipo | `auto_wakelock=false` y `auto_enter_terminal=false` en `TerminalSettings` (solo activos si el usuario los enciende) | **Verificado**: opt-in en código |
 | **P8** | Spin del daemon PTY **activo** (upstream) | `opencode-pty 0.6.0` (PID 7663 al 99%; el shell de la sesión dejó de responder) | **Mitigado**: reiniciar OpenCode + botón limpieza huérfanos en UI |
 | **P9** | Cierre fallido UID 0 (`EPERM` en KSU) y fragmentación de mount namespaces sin `-mm` | `TerminalSession`, `DebianTermService` y 6 callers de `execWithBinary`/`execSu` detectados con `graphify callers` | **✅ Corregido**: `-mm` unificado en toda la app + terminación root por árbol de procesos |
+| **P10** | Demora de 8–12 s en `exit` (hasta 5.500 forks `readlink` en `cleanup_session`) y falsos `zombie-ns` por `/proc` relativo al chroot | `ChrootManager`, `RootContainerManager`, prueba real en Note 10+ (32 daemons) | **✅ Corregido (`v2.6.0-rust`)**: `libdebianterm_rt.so` (`session-exit` `27 ms`, `kill-tree` `42 ms`), `has_chroot_proc_mount`, `mount_chroot` rápido y auto-upgrade `# DT-ENTRY-V2` |
 
 ### P8 — spin del daemon PTY activo
 
@@ -283,21 +288,21 @@ y las restricciones de procesos en segundo plano de Android 14/15.
 
 | Cambio | Validación |
 |---|---|
-| Endurecimiento ciclo de vida chroot/namespaces/sesiones root + UI | `preflight.sh` OK · `VerifyAll` **40/40 PASS** (incluye Test 40 con subprocesos reales) |
-| `rfb/types.rs` + imports actualizados | `cargo test --workspace --all-targets` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK |
-| Grafo graphify regenerado | **3.185 nodos · 9.207 aristas · 114 comunidades · 0 ciclos de imports** |
+| Runtime nativo `debianterm-rt` (`libdebianterm_rt.so`), telemetría RAM/procesos, Multi-Distro y optimización inicio/cierre (`# DT-ENTRY-V2`) | `preflight.sh --release` OK · `VerifyAll` **41/41 PASS** · Note 10+ Android 15 (`session-exit` `27 ms`, `kill-tree` `42 ms`, round-trip `204 ms`, `ORPHANS=0`) |
+| `rfb/types.rs` + imports actualizados | `cargo test --workspace --all-targets` OK (**10/10** en `debianterm-rt`) · `cargo clippy --workspace --all-targets -- -D warnings` OK |
+| Grafo graphify regenerado | **3.307 nodos · 9.644 aristas · 115 comunidades · 0 ciclos de imports** |
 
 
 ### Estado del grafo graphify
 
-- **3.185 nodos · 9.207 aristas · 114 comunidades** (49 mostradas, 65 delgadas omitidas).
+- **3.307 nodos · 9.644 aristas · 115 comunidades** (50 mostradas, 65 delgadas omitidas).
 - 87% aristas EXTRACTED · 13% INFERRED (confianza media 0.85) · 0% AMBIGUOUS.
 - **0 ciclos de imports** (antes había 4 en `rfb`).
-- Nodos dios: `MainActivity` (255), `TerminalEmulator` (147), `LorieView` (108),
-  `TerminalView` (101), `TerminalSettings` (95), `DebianTermService` (83),
-  `CoreError` (62), `VerifyAll` (61), `RfbClient` (56), `TerminalSession` (55).
+- Nodos dios: `MainActivity` (262), `TerminalEmulator` (137), `LorieView` (108),
+  `TerminalView` (101), `TerminalSettings` (95), `DebianTermService` (85),
+  `VerifyAll` (63), `CoreError` (62), `RfbClient` (56), `ChrootManager` (55).
 - Artefactos: `graphify-out/graph.json`, `graph.html`, `GRAPH_REPORT.md`,
-  `manifest.json` (actualizados el 2026-12-13).
+  `manifest.json` (actualizados el 2026-12-29).
 - `graphify-out/` y `.agents/` están **sin trackear** en git (`??`).
 
 ### Lo que está bien

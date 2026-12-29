@@ -352,8 +352,10 @@ public final class DebianTermService extends Service {
         if (spec == null || spec.isDefaultLegacy) {
             String cp = (spec != null) ? spec.rootfsPath : new TerminalSettings(this).getChrootPath();
             String sp = (spec != null) ? spec.entryScriptPath : new TerminalSettings(this).getEntryScriptPath();
+            ChrootManager.upgradeGeneratedEntryScriptIfOutdatedAsync(cp, sp);
             return createDebianSession(cp, sp, client);
         }
+        RootContainerManager.upgradeManagedContainerScriptIfOutdatedAsync(spec);
         String tag = spec.isImageContainer() ? "IMG" : "Root";
         String label = spec.name + " (" + tag + ") #";
         return createDebianSessionWithLabel(spec.rootfsPath, spec.entryScriptPath, label, client);
@@ -368,6 +370,10 @@ public final class DebianTermService extends Service {
         String suBin = ChrootManager.resolveWorkingSuPath();
         String qScript = ChrootManager.shellQuote(scriptPath);
         String qChroot = ChrootManager.shellQuote(chrootPath);
+        String rtPath = ChrootManager.getRuntimeHelperPath();
+        String rtExport = !rtPath.isEmpty()
+            ? ("export DEBIANTERM_RT=" + ChrootManager.shellQuote(rtPath) + "; ")
+            : "";
 
         // Se ejecuta directamente dentro de root (su) para no ser bloqueado por SELinux untrusted_app
         String missingScriptMsg = AppI18n.tr(
@@ -379,11 +385,18 @@ public final class DebianTermService extends Service {
             "Debian chroot not found at " + chrootPath + ". Use the Containers/Chroot panel to install it."
         );
         String rootCmd =
+            rtExport +
             "if [ -x " + qScript + " ]; then " +
             "  exec " + qScript + "; " +
-            "elif [ -x " + qChroot + "/bin/bash ]; then " +
+            "elif [ -x " + qChroot + "/bin/bash ] || [ -x " + qChroot + "/usr/bin/bash ]; then " +
             "  echo " + ChrootManager.shellQuote(missingScriptMsg) + "; " +
             "  exec chroot " + qChroot + " /bin/bash -l; " +
+            "elif [ -x " + qChroot + "/bin/ash ]; then " +
+            "  echo " + ChrootManager.shellQuote(missingScriptMsg) + "; " +
+            "  exec chroot " + qChroot + " /bin/ash -l; " +
+            "elif [ -x " + qChroot + "/bin/sh ]; then " +
+            "  echo " + ChrootManager.shellQuote(missingScriptMsg) + "; " +
+            "  exec chroot " + qChroot + " /bin/sh -l; " +
             "else " +
             "  echo " + ChrootManager.shellQuote(missingChrootMsg) + "; " +
             "  exec /system/bin/sh; " +
@@ -409,7 +422,7 @@ public final class DebianTermService extends Service {
             : ProotSpaceManager.ProotSpaceSpec.createDefaultLegacy();
         java.io.File rootfs = eff.getRootfsDir(this);
         java.io.File script = eff.getLauncherScript(this);
-        if (!rootfs.isDirectory() || !new java.io.File(rootfs, "bin/bash").exists()) {
+        if (!ProotManager.isRootfsInstalled(rootfs)) {
             String missingProotMsg = AppI18n.tr(
                 "Espacio PRoot no encontrado en " + rootfs.getAbsolutePath() + ". Vuelve al panel de inicio para instalarlo.",
                 "PRoot space not found at " + rootfs.getAbsolutePath() + ". Return to the Home panel to install it."
@@ -429,7 +442,7 @@ public final class DebianTermService extends Service {
         try {
             boolean noSeccomp = new TerminalSettings(this).isProotDisableSeccomp();
             script = ProotManager.installLauncherScript(this, rootfs, script, noSeccomp);
-            ProotManager.setupStorageLinks(rootfs);
+            ProotManager.ensureStorageLinksIfMissing(rootfs);
         } catch (java.io.IOException e) {
             String errCmd = "echo " + ChrootManager.shellQuote(
                 AppI18n.tr("Error preparando script PRoot: ", "Error preparing PRoot script: ") + e.getMessage())
@@ -748,29 +761,31 @@ public final class DebianTermService extends Service {
         SessionKind kind = mSessionKinds.get(session);
         boolean wasRoot = Boolean.TRUE.equals(mSessionIsRoot.get(session));
         int pid = session.getPid();
-        session.finishGracefully(GRACEFUL_EXIT_TIMEOUT_MS);
-        if (isRootBackedSession(kind, wasRoot) && pid > 1) {
-            if (session.wasSignalPermissionDenied()) {
-                ChrootManager.terminateRootSessionPidsAsync(java.util.Collections.singletonList(pid), GRACEFUL_EXIT_TIMEOUT_MS);
-            } else {
-                final TerminalSession targetSession = session;
-                final int targetPid = pid;
-                Thread fallback = new Thread(() -> {
-                    try {
-                        Thread.sleep(250L);
-                    } catch (InterruptedException ignored) {
-                        Thread.currentThread().interrupt();
-                        return;
-                    }
-                    if (targetSession.isRunning()) {
-                        ChrootManager.terminateRootSessionPidsAsync(
-                            java.util.Collections.singletonList(targetPid),
-                            GRACEFUL_EXIT_TIMEOUT_MS
-                        );
-                    }
-                }, "DebianTerm-RootCloseCheck[pid=" + pid + "]");
-                fallback.setDaemon(true);
-                fallback.start();
+        if (session.isRunning()) {
+            session.finishGracefully(GRACEFUL_EXIT_TIMEOUT_MS);
+            if (isRootBackedSession(kind, wasRoot) && pid > 1) {
+                if (session.wasSignalPermissionDenied()) {
+                    ChrootManager.terminateRootSessionPidsAsync(java.util.Collections.singletonList(pid), GRACEFUL_EXIT_TIMEOUT_MS);
+                } else {
+                    final TerminalSession targetSession = session;
+                    final int targetPid = pid;
+                    Thread fallback = new Thread(() -> {
+                        try {
+                            Thread.sleep(250L);
+                        } catch (InterruptedException ignored) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                        if (targetSession.isRunning()) {
+                            ChrootManager.terminateRootSessionPidsAsync(
+                                java.util.Collections.singletonList(targetPid),
+                                GRACEFUL_EXIT_TIMEOUT_MS
+                            );
+                        }
+                    }, "DebianTerm-RootCloseCheck[pid=" + pid + "]");
+                    fallback.setDaemon(true);
+                    fallback.start();
+                }
             }
         }
         mSessions.remove(session);

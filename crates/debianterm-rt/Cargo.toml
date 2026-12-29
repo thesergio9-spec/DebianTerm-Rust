@@ -1,0 +1,12 @@
+[package]
+name = "debianterm-rt"
+version = "2.6.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Static native Safe Rust runtime helper for DebianTerm root chroot/container inspection, live telemetry, and safe process lifecycle management."
+
+[[bin]]
+name = "debianterm-rt"
+path = "src/main.rs"
+
+[dependencies]
