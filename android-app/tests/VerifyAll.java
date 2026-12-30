@@ -15,6 +15,7 @@ import com.debianchroot.term.RfbClient;
 import com.debianchroot.term.RootContainerManager;
 import com.debianchroot.term.SnippetManager;
 import com.debianchroot.term.SpaceBindMount;
+import com.debianchroot.term.SpaceImportManager;
 import com.debianchroot.term.SpaceServiceManager;
 import com.debianchroot.term.SystemRequirements;
 import com.debianchroot.term.TarExtractor;
@@ -182,7 +183,8 @@ public final class VerifyAll {
         testChrootLifecycleHardeningAndOrphanReaping();
         testNativeRuntimeHelperAndMultiDistroCatalog();
         testCustomBindMountsAndSpaceServicesContract();
-        System.out.println("ALL 42 VERIFICATION TESTS PASSED.");
+        testNativeSpaceImporterContract();
+        System.out.println("ALL 43 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -1496,8 +1498,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"29\"") && manifest.contains("android:versionName=\"2.7.1\""),
-            "AndroidManifest must bump versionCode=29 / versionName=2.7.1");
+        check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"2.8.0\""),
+            "AndroidManifest must bump versionCode=30 / versionName=2.8.0");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3449,7 +3451,7 @@ public final class VerifyAll {
             Process verProc = new ProcessBuilder(rtArm64.toAbsolutePath().toString(), "version")
                 .redirectErrorStream(true).start();
             String verOut = readAllUtf8(verProc.getInputStream()).trim();
-            check(verProc.waitFor() == 0 && verOut.startsWith("debianterm-rt 2.7.0"),
+            check(verProc.waitFor() == 0 && verOut.startsWith("debianterm-rt 2.8.0"),
                 "libdebianterm_rt.so version output unexpected: " + verOut);
         }
 
@@ -3712,6 +3714,147 @@ public final class VerifyAll {
         shSyntaxCheck("cnt-fast-unmount", RootContainerManager.buildUnmountContainerCommand(cnt));
 
         System.out.println("[PASS] Test 42: Custom bind mounts (Root+PRoot RW/RO) & Per-space services/autostart manager (sh -n)");
+    }
+
+    private static void testNativeSpaceImporterContract() throws Exception {
+        // 1. Source path & move safety guards
+        check(SpaceImportManager.isValidSourcePath("/data/local/Droidspaces/Containers/debian/rootfs.img"),
+            "Droidspaces rootfs.img must be accepted");
+        check(SpaceImportManager.isValidSourcePath("/sdcard/Download/ubuntu-dev.img"),
+            "Download .img must be accepted");
+        check(!SpaceImportManager.isValidSourcePath("/"), "Root path must be rejected");
+        check(!SpaceImportManager.isValidSourcePath("/data/local"), "/data/local must be rejected");
+        check(!SpaceImportManager.isValidSourcePath("/system/bin/sh"), "/system/* must be rejected");
+        check(!SpaceImportManager.isValidSourcePath("/data/local/../etc/passwd"), "Traversal must be rejected");
+        check(!SpaceImportManager.isValidSourcePath("/sdcard/Download/evil\nrm.img"), "Newline injection must be rejected");
+
+        check(!SpaceImportManager.isMoveAllowedForPath("/data/local/debian"),
+            "Move must never be allowed on legacy /data/local/debian");
+        check(!SpaceImportManager.isMoveAllowedForPath("/data/local/debian/sub"),
+            "Move must never be allowed inside /data/local/debian");
+        check(SpaceImportManager.isMoveAllowedForPath("/data/local/Droidspaces/Containers/debian/rootfs.img"),
+            "Move must be allowed on stopped Droidspaces .img");
+
+        // 2. Name derivation & distro detection
+        check("debian".equals(SpaceImportManager.deriveSuggestedName("/data/local/Droidspaces/Containers/debian/rootfs.img")),
+            "rootfs.img should derive parent directory name");
+        check("ubuntu-dev".equals(SpaceImportManager.deriveSuggestedName("/sdcard/Download/ubuntu-dev.img")),
+            "Standalone .img should derive file stem");
+        check("lab".equals(SpaceImportManager.deriveSuggestedName("/data/local/debian-containers/lab/rootfs")),
+            "rootfs dir should derive parent container name");
+        check(ChrootInstaller.DISTRO_DEBIAN_13.equals(SpaceImportManager.detectDistroReleaseFromHint("Debian GNU/Linux 13 (trixie)")),
+            "Trixie detection mismatch");
+        check(ChrootInstaller.DISTRO_UBUNTU_24.equals(SpaceImportManager.detectDistroReleaseFromHint("Ubuntu 24.04.1 LTS")),
+            "Ubuntu 24.04 detection mismatch");
+        check(ChrootInstaller.DISTRO_ALPINE_LATEST.equals(SpaceImportManager.detectDistroReleaseFromHint("Alpine Linux v3.21")),
+            "Alpine detection mismatch");
+        check(ChrootInstaller.DISTRO_ARCH_CURRENT.equals(SpaceImportManager.detectDistroReleaseFromHint("Arch Linux")),
+            "Arch detection mismatch");
+
+        // 3. Discovery parser (sorting, deduplication, filtering registered spaces, adopt eligibility)
+        RootContainerManager.ContainerSpec registered = RootContainerManager.ContainerSpec.createManaged(
+            "existing-box", "Existing Box", RootContainerManager.TYPE_IMG, ChrootInstaller.DISTRO_DEBIAN_13, 8192, true);
+        String mockDiscover =
+            "===DT_IMP_BEGIN===\n" +
+            "ORIGIN=img\nNAME=backup-trixie\nPATH=/sdcard/Download/backup-trixie.img\nTYPE=img\nUSED=1.2G\nVIRT=16G\nVIRT_MB=16384\nDISTRO=\nACTIVE=0\nCDIR=/sdcard/Download\n" +
+            "===DT_IMP_END===\n" +
+            "===DT_IMP_BEGIN===\n" +
+            "ORIGIN=debianterm\nNAME=existing-box\nPATH=/data/local/debian-containers/existing-box.img\nTYPE=img\nUSED=900M\nVIRT=8G\nVIRT_MB=8192\nDISTRO=\nACTIVE=0\nCDIR=/data/local/debian-containers\n" +
+            "===DT_IMP_END===\n" +
+            "===DT_IMP_BEGIN===\n" +
+            "ORIGIN=debianterm\nNAME=orphan-box\nPATH=/data/local/debian-containers/orphan-box.img\nTYPE=img\nUSED=1.1G\nVIRT=8G\nVIRT_MB=8192\nDISTRO=\nACTIVE=0\nCDIR=/data/local/debian-containers\n" +
+            "===DT_IMP_END===\n" +
+            "===DT_IMP_BEGIN===\n" +
+            "ORIGIN=droidspaces\nNAME=debian\nPATH=/data/local/Droidspaces/Containers/debian/rootfs.img\nTYPE=img\nUSED=2.4G\nVIRT=32G\nUSED_MB=2458\nVIRT_MB=32768\nDISTRO=Debian 13\nACTIVE=1\nCDIR=/data/local/Droidspaces/Containers/debian\n" +
+            "===DT_IMP_END===\n";
+        List<SpaceImportManager.ImportCandidate> cands = SpaceImportManager.parseDiscoverOutput(
+            mockDiscover, Collections.singletonList(registered));
+        check(cands.size() == 3, "Expected 3 candidates (skipping already-registered existing-box), got " + cands.size());
+        check(SpaceImportManager.ORIGIN_DROIDSPACES.equals(cands.get(0).sourceOrigin) && cands.get(0).activeOrMounted
+            && cands.get(0).usedSizeMb == 2458 && cands.get(0).virtualSizeMb == 32768
+            && cands.get(0).getSizeSummary().contains("2.4 GB") && cands.get(0).getSizeSummary().contains("32 GB"),
+            "Droidspaces candidate must sort first with exact usedSizeMb/virtualSizeMb summary");
+        check(SpaceImportManager.ORIGIN_DEBIANTERM_UNREGISTERED.equals(cands.get(1).sourceOrigin) && cands.get(1).canAdoptInPlace(),
+            "Unregistered DebianTerm candidate must sort second and allow in-place adopt");
+        check(SpaceImportManager.ORIGIN_STANDALONE_IMG.equals(cands.get(2).sourceOrigin) && !cands.get(2).canAdoptInPlace(),
+            "Standalone .img must sort third and not allow in-place adopt");
+
+        RootContainerManager.ContainerSpec adoptSpec = SpaceImportManager.buildAdoptSpec(cands.get(1), "Recovered Box", true);
+        check("orphan-box".equals(adoptSpec.id) && "/data/local/debian-containers/orphan-box.img".equals(adoptSpec.imagePath),
+            "buildAdoptSpec must preserve exact on-disk container ID and path");
+
+        // 4. Generated POSIX scripts syntax (sh -n) & safety contracts
+        shSyntaxCheck("imp-discover", SpaceImportManager.buildDiscoverImportablesCommand());
+        shSyntaxCheck("imp-probe", SpaceImportManager.buildProbeSinglePathCommand("/data/local/Droidspaces/Containers/debian/rootfs.img"));
+
+        RootContainerManager.ContainerSpec dstImg = RootContainerManager.ContainerSpec.createManaged(
+            "ds-debian", "DS Debian", RootContainerManager.TYPE_IMG, ChrootInstaller.DISTRO_DEBIAN_13, 16384, true);
+        RootContainerManager.ContainerSpec dstDir = RootContainerManager.ContainerSpec.createManaged(
+            "ds-dir", "DS Dir", RootContainerManager.TYPE_DIR, ChrootInstaller.DISTRO_DEBIAN_13, 0, true);
+
+        String copyImgImg = SpaceImportManager.buildImportCommand(
+            "/data/local/Droidspaces/Containers/debian/rootfs.img", RootContainerManager.TYPE_IMG,
+            SpaceImportManager.MODE_COPY, dstImg, true);
+        String copyImgDir = SpaceImportManager.buildImportCommand(
+            "/data/local/Droidspaces/Containers/debian/rootfs.img", RootContainerManager.TYPE_IMG,
+            SpaceImportManager.MODE_COPY, dstDir);
+        String copyDirImg = SpaceImportManager.buildImportCommand(
+            "/data/local/Droidspaces/Containers/debian/rootfs", RootContainerManager.TYPE_DIR,
+            SpaceImportManager.MODE_COPY, dstImg);
+        String copyDirDir = SpaceImportManager.buildImportCommand(
+            "/data/local/Droidspaces/Containers/debian/rootfs", RootContainerManager.TYPE_DIR,
+            SpaceImportManager.MODE_COPY, dstDir);
+        String moveImgImg = SpaceImportManager.buildImportCommand(
+            "/data/local/Droidspaces/Containers/debian/rootfs.img", RootContainerManager.TYPE_IMG,
+            SpaceImportManager.MODE_MOVE, dstImg);
+        String moveDirDir = SpaceImportManager.buildImportCommand(
+            "/data/local/Droidspaces/Containers/debian/rootfs", RootContainerManager.TYPE_DIR,
+            SpaceImportManager.MODE_MOVE, dstDir);
+        String adoptImg = SpaceImportManager.buildImportCommand(
+            adoptSpec.imagePath, RootContainerManager.TYPE_IMG, SpaceImportManager.MODE_ADOPT, adoptSpec);
+
+        check(copyImgImg.contains("trap cleanup_import EXIT") && copyImgImg.contains("check_not_active")
+            && copyImgImg.contains("copy-sparse") && copyImgImg.contains("KEEP_SRC_SIZE=1")
+            && copyImgImg.contains("COPY_STARTED=1") && copyImgImg.contains("check_free_space_mb")
+            && copyImgImg.contains("*systemd*"),
+            "Import script must enforce native copy-sparse, keep-source-size, free-space guard, partial cleanup, and DNS repair");
+        check(moveImgImg.contains("MOVED_IMG=1") && moveImgImg.contains("mv \"$DST_IMG\" \"$SRC\""),
+            "Move script must support automatic rollback if validation fails");
+
+        shSyntaxCheck("imp-copy-img-img", copyImgImg);
+        shSyntaxCheck("imp-copy-img-dir", copyImgDir);
+        shSyntaxCheck("imp-copy-dir-img", copyDirImg);
+        shSyntaxCheck("imp-copy-dir-dir", copyDirDir);
+        shSyntaxCheck("imp-move-img-img", moveImgImg);
+        shSyntaxCheck("imp-move-dir-dir", moveDirDir);
+        shSyntaxCheck("imp-adopt-img", adoptImg);
+
+        // 5. Security rejections
+        boolean rejectedLegacyMove = false;
+        try {
+            SpaceImportManager.buildImportCommand("/data/local/debian", RootContainerManager.TYPE_DIR, SpaceImportManager.MODE_MOVE, dstDir);
+        } catch (IllegalArgumentException expected) {
+            rejectedLegacyMove = true;
+        }
+        check(rejectedLegacyMove, "Move from /data/local/debian must throw IllegalArgumentException");
+
+        boolean rejectedCrossMove = false;
+        try {
+            SpaceImportManager.buildImportCommand("/sdcard/Download/a.img", RootContainerManager.TYPE_IMG, SpaceImportManager.MODE_MOVE, dstDir);
+        } catch (IllegalArgumentException expected) {
+            rejectedCrossMove = true;
+        }
+        check(rejectedCrossMove, "Cross-format Move (IMG -> DIR) must throw IllegalArgumentException");
+
+        boolean rejectedExternalAdopt = false;
+        try {
+            SpaceImportManager.buildImportCommand("/sdcard/Download/a.img", RootContainerManager.TYPE_IMG, SpaceImportManager.MODE_ADOPT, dstImg);
+        } catch (IllegalArgumentException expected) {
+            rejectedExternalAdopt = true;
+        }
+        check(rejectedExternalAdopt, "Adopt outside /data/local/debian-containers must throw IllegalArgumentException");
+
+        System.out.println("[PASS] Test 43: Native root space importer (Droidspaces discovery, copy/move/adopt safety & sh -n)");
     }
 
     private static String fetchText(String urlStr) throws Exception {

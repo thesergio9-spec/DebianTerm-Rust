@@ -6,7 +6,9 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -14,7 +16,11 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -855,6 +861,695 @@ final class SpaceExtrasDialogs {
                     Toast.LENGTH_SHORT).show());
             }
         });
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Native Root Space Importer (.img / Directory / Droidspaces)
+    // -------------------------------------------------------------------------
+
+    static void showImportSpaceDialog(
+        final Activity activity,
+        final ExecutorService bgExecutor,
+        final TerminalSettings settings,
+        final Runnable onImported
+    ) {
+        LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setBackgroundColor(Color.parseColor("#0D1117"));
+        content.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 10));
+
+        TextView intro = new TextView(activity);
+        intro.setText(AppI18n.tr(
+            "Importa cualquier imagen .img (ext4) o carpeta rootfs Linux —incluidos espacios detenidos de Droidspaces— al motor nativo de DebianTerm.",
+            "Import any Linux rootfs .img (ext4) or directory —including stopped Droidspaces spaces— into DebianTerm's native engine."));
+        intro.setTextColor(Color.parseColor("#8B949E"));
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        intro.setPadding(0, 0, 0, dp(activity, 10));
+        content.addView(intro);
+
+        // Section 1: Auto-discovered spaces
+        LinearLayout detectCard = makeSectionCard(activity, content,
+            AppI18n.tr("ESPACIOS DETECTADOS EN EL DISPOSITIVO", "DETECTED SPACES ON DEVICE"));
+
+        LinearLayout scanHeader = new LinearLayout(activity);
+        scanHeader.setOrientation(LinearLayout.HORIZONTAL);
+        scanHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shLp.bottomMargin = dp(activity, 8);
+
+        final TextView scanStatusTv = new TextView(activity);
+        scanStatusTv.setText(AppI18n.tr("Buscando Droidspaces, .img y espacios sin registrar...",
+            "Scanning Droidspaces, .img files & unregistered spaces..."));
+        scanStatusTv.setTextColor(Color.parseColor("#8B949E"));
+        scanStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        scanHeader.addView(scanStatusTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Button rescanBtn = makeOutlinedButton(activity, AppI18n.tr("↻ Buscar", "↻ Scan"), "#79C0FF", null);
+        rescanBtn.setMinimumHeight(dp(activity, 30));
+        rescanBtn.setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4));
+        scanHeader.addView(rescanBtn);
+        detectCard.addView(scanHeader, shLp);
+
+        final LinearLayout detectedList = new LinearLayout(activity);
+        detectedList.setOrientation(LinearLayout.VERTICAL);
+        detectCard.addView(detectedList);
+
+        // Section 2: Source path & type
+        LinearLayout srcCard = makeSectionCard(activity, content,
+            AppI18n.tr("ORIGEN (.IMG O CARPETA ROOTFS)", "SOURCE (.IMG OR ROOTFS DIRECTORY)"));
+
+        LinearLayout srcPathRow = new LinearLayout(activity);
+        srcPathRow.setOrientation(LinearLayout.HORIZONTAL);
+        srcPathRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        final EditText srcPathEdit = new EditText(activity);
+        srcPathEdit.setSingleLine(true);
+        srcPathEdit.setTextColor(Color.parseColor("#E6EDF3"));
+        srcPathEdit.setHintTextColor(Color.parseColor("#6E7681"));
+        srcPathEdit.setTypeface(Typeface.MONOSPACE);
+        srcPathEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        srcPathEdit.setHint("/data/local/Droidspaces/Containers/debian/rootfs.img");
+        srcPathRow.addView(srcPathEdit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Button probeBtn = makeOutlinedButton(activity, AppI18n.tr("🔍 Leer", "🔍 Probe"), "#79C0FF", null);
+        probeBtn.setMinimumHeight(dp(activity, 34));
+        probeBtn.setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4));
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prLp.leftMargin = dp(activity, 6);
+        srcPathRow.addView(probeBtn, prLp);
+        srcCard.addView(srcPathRow);
+
+        final TextView detectedSizeTv = new TextView(activity);
+        detectedSizeTv.setTextColor(Color.parseColor("#3FB950"));
+        detectedSizeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        detectedSizeTv.setTypeface(Typeface.MONOSPACE);
+        detectedSizeTv.setPadding(0, dp(activity, 4), 0, dp(activity, 2));
+        detectedSizeTv.setVisibility(View.GONE);
+        srcCard.addView(detectedSizeTv);
+
+        final RadioGroup srcTypeGroup = new RadioGroup(activity);
+        srcTypeGroup.setOrientation(LinearLayout.HORIZONTAL);
+        srcTypeGroup.setPadding(0, dp(activity, 4), 0, 0);
+        final RadioButton rbSrcImg = new RadioButton(activity);
+        rbSrcImg.setId(View.generateViewId());
+        rbSrcImg.setText(AppI18n.tr("Imagen .img (ext4)", ".img Disk (ext4)"));
+        rbSrcImg.setTextColor(Color.parseColor("#E6EDF3"));
+        rbSrcImg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        rbSrcImg.setPadding(0, 0, dp(activity, 12), 0);
+        final RadioButton rbSrcDir = new RadioButton(activity);
+        rbSrcDir.setId(View.generateViewId());
+        rbSrcDir.setText(AppI18n.tr("Carpeta rootfs", "Rootfs directory"));
+        rbSrcDir.setTextColor(Color.parseColor("#E6EDF3"));
+        rbSrcDir.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        srcTypeGroup.addView(rbSrcImg);
+        srcTypeGroup.addView(rbSrcDir);
+        rbSrcImg.setChecked(true);
+        srcCard.addView(srcTypeGroup);
+
+        final TextView activeWarnTv = new TextView(activity);
+        activeWarnTv.setText(AppI18n.tr(
+            "⚠ Este espacio aparece activo o montado. Deténlo primero (p. ej. en Droidspaces) antes de importar.",
+            "⚠ This space appears active or mounted. Stop it first (e.g. in Droidspaces) before importing."));
+        activeWarnTv.setTextColor(Color.parseColor("#E3B341"));
+        activeWarnTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        activeWarnTv.setBackground(makeRoundedBg(activity, "#2B2111", "#9E6A03", 8));
+        activeWarnTv.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6));
+        activeWarnTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams awLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        awLp.topMargin = dp(activity, 6);
+        srcCard.addView(activeWarnTv, awLp);
+
+        // Section 3: Destination & mode
+        LinearLayout dstCard = makeSectionCard(activity, content,
+            AppI18n.tr("DESTINO EN DEBIANTERM", "DEBIANTERM DESTINATION"));
+
+        final EditText nameEdit = new EditText(activity);
+        nameEdit.setSingleLine(true);
+        nameEdit.setTextColor(Color.parseColor("#E6EDF3"));
+        nameEdit.setHintTextColor(Color.parseColor("#6E7681"));
+        nameEdit.setHint(AppI18n.tr("Nombre del espacio (ej. Debian Droidspaces)", "Space name (e.g. Debian Droidspaces)"));
+        dstCard.addView(nameEdit);
+
+        final TextView previewTv = new TextView(activity);
+        previewTv.setTypeface(Typeface.MONOSPACE);
+        previewTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        previewTv.setTextColor(Color.parseColor("#79C0FF"));
+        previewTv.setPadding(0, dp(activity, 4), 0, dp(activity, 6));
+        dstCard.addView(previewTv);
+
+        TextView modeLbl = new TextView(activity);
+        modeLbl.setText(AppI18n.tr("Modo de importación:", "Import mode:"));
+        modeLbl.setTextColor(Color.parseColor("#8B949E"));
+        modeLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        modeLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        dstCard.addView(modeLbl);
+
+        final RadioGroup modeGroup = new RadioGroup(activity);
+        modeGroup.setOrientation(LinearLayout.VERTICAL);
+
+        final RadioButton rbCopy = new RadioButton(activity);
+        rbCopy.setId(View.generateViewId());
+        rbCopy.setText(AppI18n.tr(
+            "Copiar (Seguro — conserva el original intacto)",
+            "Copy (Safe — keeps original untouched)"));
+        rbCopy.setTextColor(Color.parseColor("#E6EDF3"));
+        rbCopy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+
+        final RadioButton rbMove = new RadioButton(activity);
+        rbMove.setId(View.generateViewId());
+        rbMove.setText(AppI18n.tr(
+            "Mover (Instantáneo, 0 MB extra — traslada el archivo a DebianTerm)",
+            "Move (Instant, 0 extra MB — transfers file into DebianTerm)"));
+        rbMove.setTextColor(Color.parseColor("#E6EDF3"));
+        rbMove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+
+        final RadioButton rbAdopt = new RadioButton(activity);
+        rbAdopt.setId(View.generateViewId());
+        rbAdopt.setText(AppI18n.tr(
+            "Adoptar en el sitio (Instantáneo — ya está en /data/local/debian-containers)",
+            "Adopt in place (Instant — already in /data/local/debian-containers)"));
+        rbAdopt.setTextColor(Color.parseColor("#3FB950"));
+        rbAdopt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        rbAdopt.setVisibility(View.GONE);
+
+        modeGroup.addView(rbCopy);
+        modeGroup.addView(rbMove);
+        modeGroup.addView(rbAdopt);
+        rbCopy.setChecked(true);
+        dstCard.addView(modeGroup);
+
+        final LinearLayout formatBox = new LinearLayout(activity);
+        formatBox.setOrientation(LinearLayout.VERTICAL);
+        formatBox.setPadding(0, dp(activity, 6), 0, 0);
+
+        TextView fmtLbl = new TextView(activity);
+        fmtLbl.setText(AppI18n.tr("Formato destino:", "Destination format:"));
+        fmtLbl.setTextColor(Color.parseColor("#8B949E"));
+        fmtLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        fmtLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        formatBox.addView(fmtLbl);
+
+        final RadioGroup dstFmtGroup = new RadioGroup(activity);
+        dstFmtGroup.setOrientation(LinearLayout.HORIZONTAL);
+        final RadioButton rbDstImg = new RadioButton(activity);
+        rbDstImg.setId(View.generateViewId());
+        rbDstImg.setText(AppI18n.tr("Disco .img (ext4)", ".img Disk (ext4)"));
+        rbDstImg.setTextColor(Color.parseColor("#E6EDF3"));
+        rbDstImg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        rbDstImg.setPadding(0, 0, dp(activity, 12), 0);
+        final RadioButton rbDstDir = new RadioButton(activity);
+        rbDstDir.setId(View.generateViewId());
+        rbDstDir.setText(AppI18n.tr("Carpeta (DIR)", "Directory (DIR)"));
+        rbDstDir.setTextColor(Color.parseColor("#E6EDF3"));
+        rbDstDir.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        dstFmtGroup.addView(rbDstImg);
+        dstFmtGroup.addView(rbDstDir);
+        rbDstImg.setChecked(true);
+        formatBox.addView(dstFmtGroup);
+
+        final LinearLayout sizeBox = new LinearLayout(activity);
+        sizeBox.setOrientation(LinearLayout.VERTICAL);
+        sizeBox.setPadding(0, dp(activity, 4), 0, 0);
+        TextView sizeLbl = new TextView(activity);
+        sizeLbl.setText(AppI18n.tr("Capacidad destino .img (sparse, se autoajusta si el origen ocupa más):",
+            "Destination .img capacity (sparse, auto-expanded if source needs more):"));
+        sizeLbl.setTextColor(Color.parseColor("#8B949E"));
+        sizeLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        sizeBox.addView(sizeLbl);
+
+        HorizontalScrollView sizeScroll = new HorizontalScrollView(activity);
+        sizeScroll.setHorizontalScrollBarEnabled(false);
+        final RadioGroup sizeGroup = new RadioGroup(activity);
+        sizeGroup.setOrientation(LinearLayout.HORIZONTAL);
+        final RadioButton rbSameSize = new RadioButton(activity);
+        rbSameSize.setId(View.generateViewId());
+        rbSameSize.setText(AppI18n.tr("Igual al origen", "Same as source"));
+        rbSameSize.setTextColor(Color.parseColor("#3FB950"));
+        rbSameSize.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        rbSameSize.setPadding(0, 0, dp(activity, 8), 0);
+        sizeGroup.addView(rbSameSize);
+
+        final int[] presetMbs = RootContainerManager.IMAGE_SIZE_PRESETS_MB;
+        final RadioButton[] sizeBtns = new RadioButton[presetMbs.length];
+        for (int i = 0; i < presetMbs.length; i++) {
+            RadioButton rb = new RadioButton(activity);
+            rb.setId(View.generateViewId());
+            rb.setText(RootContainerManager.formatSizeMb(presetMbs[i]));
+            rb.setTextColor(Color.parseColor("#E6EDF3"));
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            rb.setPadding(0, 0, dp(activity, 8), 0);
+            sizeBtns[i] = rb;
+            sizeGroup.addView(rb);
+        }
+        rbSameSize.setChecked(true);
+        sizeScroll.addView(sizeGroup);
+        sizeBox.addView(sizeScroll);
+        formatBox.addView(sizeBox);
+        dstCard.addView(formatBox);
+
+        final Switch nsSwitch = new Switch(activity);
+        nsSwitch.setText(AppI18n.tr("Aislamiento con Namespaces Linux", "Linux Namespaces isolation"));
+        nsSwitch.setTextColor(Color.parseColor("#C9D1D9"));
+        nsSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        nsSwitch.setChecked(true);
+        nsSwitch.setPadding(0, dp(activity, 8), 0, dp(activity, 2));
+        dstCard.addView(nsSwitch);
+
+        final List<RootContainerManager.ContainerSpec> existingRoot = settings.getAllRootContainers();
+        final SpaceImportManager.ImportCandidate[] selectedCand = new SpaceImportManager.ImportCandidate[1];
+        final boolean[] programmaticPathEdit = new boolean[1];
+        final List<LinearLayout> candidateCards = new ArrayList<>();
+
+        final Runnable updatePreview = () -> {
+            String src = srcPathEdit.getText().toString().trim();
+            String rawName = nameEdit.getText().toString().trim();
+            if (rawName.isEmpty()) {
+                rawName = SpaceImportManager.deriveSuggestedName(src);
+            }
+            boolean isCopy = rbCopy.isChecked();
+            boolean isAdopt = rbAdopt.isChecked() && rbAdopt.getVisibility() == View.VISIBLE;
+            boolean srcIsImg = rbSrcImg.isChecked();
+
+            formatBox.setVisibility(isCopy ? View.VISIBLE : View.GONE);
+            sizeBox.setVisibility(isCopy && rbDstImg.isChecked() ? View.VISIBLE : View.GONE);
+            rbSameSize.setVisibility(srcIsImg ? View.VISIBLE : View.GONE);
+            if (!srcIsImg && rbSameSize.isChecked()) {
+                for (int i = 0; i < presetMbs.length; i++) {
+                    if (presetMbs[i] == RootContainerManager.DEFAULT_IMAGE_SIZE_MB) {
+                        sizeBtns[i].setChecked(true);
+                        break;
+                    }
+                }
+            }
+            SpaceImportManager.ImportCandidate sc = selectedCand[0];
+            if (sc != null && sc.isImage() && sc.virtualSizeMb > 0) {
+                rbSameSize.setText(AppI18n.trf("Igual (%s)", "Same (%s)",
+                    SpaceImportManager.formatPreciseMb(sc.virtualSizeMb)));
+                detectedSizeTv.setText("✓ " + sc.getSizeSummary()
+                    + (isCopy ? "" : (" · " + AppI18n.tr("conserva tamaño original", "keeps original size"))));
+                detectedSizeTv.setVisibility(View.VISIBLE);
+            } else if (sc != null && !sc.isImage()) {
+                detectedSizeTv.setText("✓ " + sc.getSizeSummary()
+                    + (!sc.distroHint.isEmpty() ? (" · " + DebianUpgradeManager.shortDisplayName(sc.distroHint)) : ""));
+                detectedSizeTv.setVisibility(View.VISIBLE);
+            } else {
+                rbSameSize.setText(AppI18n.tr("Igual al origen", "Same as source"));
+                detectedSizeTv.setVisibility(View.GONE);
+            }
+
+            if (isAdopt && selectedCand[0] != null && selectedCand[0].canAdoptInPlace()) {
+                RootContainerManager.ContainerSpec adSpec = SpaceImportManager.buildAdoptSpec(
+                    selectedCand[0], rawName, nsSwitch.isChecked());
+                String target = adSpec.isImageContainer() ? adSpec.imagePath : adSpec.rootfsPath;
+                previewTv.setText("ID: " + adSpec.id + "  →  " + target + " (in-place)");
+            } else {
+                String id = RootContainerManager.ensureUniqueId(rawName, existingRoot);
+                boolean dstIsImg = isCopy ? rbDstImg.isChecked() : srcIsImg;
+                String target = dstIsImg
+                    ? (RootContainerManager.BASE_CONTAINERS_DIR + "/" + id + ".img")
+                    : (RootContainerManager.BASE_CONTAINERS_DIR + "/" + id + "/rootfs");
+                previewTv.setText("ID: " + id + "  →  " + target);
+            }
+        };
+
+        probeBtn.setOnClickListener(v -> {
+            final String p = srcPathEdit.getText().toString().trim();
+            if (!SpaceImportManager.isValidSourcePath(p)) {
+                Toast.makeText(activity, AppI18n.tr("Escribe una ruta absoluta válida primero.", "Enter a valid absolute path first."), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            probeBtn.setEnabled(false);
+            detectedSizeTv.setText(AppI18n.tr("Leyendo tamaño y estado...", "Reading size & status..."));
+            detectedSizeTv.setVisibility(View.VISIBLE);
+            bgExecutor.execute(() -> {
+                final SpaceImportManager.ImportCandidate probed = SpaceImportManager.probeSinglePath(p);
+                activity.runOnUiThread(() -> {
+                    probeBtn.setEnabled(true);
+                    if (probed == null) {
+                        detectedSizeTv.setText(AppI18n.tr("⚠ No encontrado o no es un .img/rootfs Linux válido", "⚠ Not found or invalid Linux .img/rootfs"));
+                        detectedSizeTv.setTextColor(Color.parseColor("#FF7B72"));
+                        return;
+                    }
+                    detectedSizeTv.setTextColor(Color.parseColor("#3FB950"));
+                    selectedCand[0] = probed;
+                    programmaticPathEdit[0] = true;
+                    try {
+                        srcPathEdit.setText(probed.sourcePath);
+                    } finally {
+                        programmaticPathEdit[0] = false;
+                    }
+                    if (nameEdit.getText().toString().trim().isEmpty()) {
+                        nameEdit.setText(probed.suggestedName);
+                    }
+                    if (probed.isImage()) {
+                        rbSrcImg.setChecked(true);
+                        rbDstImg.setChecked(true);
+                        rbSameSize.setChecked(true);
+                    } else {
+                        rbSrcDir.setChecked(true);
+                    }
+                    if (probed.canAdoptInPlace()) {
+                        rbAdopt.setVisibility(View.VISIBLE);
+                    }
+                    activeWarnTv.setVisibility(probed.activeOrMounted ? View.VISIBLE : View.GONE);
+                    updatePreview.run();
+                });
+            });
+        });
+
+        srcPathEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int after) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (!programmaticPathEdit[0]) {
+                    selectedCand[0] = null;
+                    rbAdopt.setVisibility(View.GONE);
+                    if (rbAdopt.isChecked()) rbCopy.setChecked(true);
+                    activeWarnTv.setVisibility(View.GONE);
+                    for (LinearLayout c : candidateCards) {
+                        c.setBackground(makeRoundedBg(activity, "#0D1117", "#30363D", 8));
+                    }
+                    String t = s.toString().trim();
+                    if (t.endsWith(".img")) {
+                        rbSrcImg.setChecked(true);
+                    }
+                }
+                updatePreview.run();
+            }
+        });
+        nameEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int after) {}
+            @Override public void afterTextChanged(Editable s) { updatePreview.run(); }
+        });
+        modeGroup.setOnCheckedChangeListener((g, id) -> updatePreview.run());
+        srcTypeGroup.setOnCheckedChangeListener((g, id) -> updatePreview.run());
+        dstFmtGroup.setOnCheckedChangeListener((g, id) -> updatePreview.run());
+        updatePreview.run();
+
+        final Runnable runScan = () -> {
+            rescanBtn.setEnabled(false);
+            scanStatusTv.setText(AppI18n.tr("Escaneando almacenamiento...", "Scanning storage..."));
+            detectedList.removeAllViews();
+            candidateCards.clear();
+            bgExecutor.execute(() -> {
+                final List<SpaceImportManager.ImportCandidate> found =
+                    SpaceImportManager.discoverImportables(settings.getAllRootContainers());
+                activity.runOnUiThread(() -> {
+                    rescanBtn.setEnabled(true);
+                    detectedList.removeAllViews();
+                    candidateCards.clear();
+                    if (found.isEmpty()) {
+                        scanStatusTv.setText(AppI18n.tr(
+                            "No se detectaron espacios externos automáticamente. Puedes escribir la ruta abajo.",
+                            "No external spaces detected automatically. You can type a path below."));
+                        return;
+                    }
+                    scanStatusTv.setText(AppI18n.trf(
+                        "%d espacio(s) encontrado(s) — toca uno para seleccionar:",
+                        "%d space(s) found — tap one to select:",
+                        found.size()));
+                    for (final SpaceImportManager.ImportCandidate cand : found) {
+                        final LinearLayout card = new LinearLayout(activity);
+                        card.setOrientation(LinearLayout.VERTICAL);
+                        card.setBackground(makeRoundedBg(activity, "#0D1117", "#30363D", 8));
+                        card.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+                        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        cLp.bottomMargin = dp(activity, 6);
+
+                        LinearLayout topRow = new LinearLayout(activity);
+                        topRow.setOrientation(LinearLayout.HORIZONTAL);
+                        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                        TextView nm = new TextView(activity);
+                        nm.setText(cand.suggestedName);
+                        nm.setTextColor(Color.parseColor("#E6EDF3"));
+                        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                        nm.setTypeface(Typeface.DEFAULT_BOLD);
+                        nm.setSingleLine(true);
+                        nm.setEllipsize(TextUtils.TruncateAt.END);
+                        topRow.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        String bFill = SpaceImportManager.ORIGIN_DROIDSPACES.equals(cand.sourceOrigin) ? "#1C2333"
+                            : (SpaceImportManager.ORIGIN_DEBIANTERM_UNREGISTERED.equals(cand.sourceOrigin) ? "#11281B" : "#2B2111");
+                        String bStroke = SpaceImportManager.ORIGIN_DROIDSPACES.equals(cand.sourceOrigin) ? "#388BFD"
+                            : (SpaceImportManager.ORIGIN_DEBIANTERM_UNREGISTERED.equals(cand.sourceOrigin) ? "#238636" : "#9E6A03");
+                        String bText = SpaceImportManager.ORIGIN_DROIDSPACES.equals(cand.sourceOrigin) ? "#79C0FF"
+                            : (SpaceImportManager.ORIGIN_DEBIANTERM_UNREGISTERED.equals(cand.sourceOrigin) ? "#3FB950" : "#E3B341");
+                        TextView origBadge = makeTonalBadge(activity,
+                            cand.getOriginBadge() + " · " + (cand.isImage() ? ".img" : "DIR"),
+                            bFill, bStroke, bText);
+                        topRow.addView(origBadge);
+                        card.addView(topRow);
+
+                        TextView pathTv = new TextView(activity);
+                        pathTv.setText(cand.sourcePath);
+                        pathTv.setTextColor(Color.parseColor("#8B949E"));
+                        pathTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                        pathTv.setTypeface(Typeface.MONOSPACE);
+                        pathTv.setSingleLine(true);
+                        pathTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                        pathTv.setPadding(0, dp(activity, 3), 0, 0);
+                        card.addView(pathTv);
+
+                        String metaText = cand.getSizeSummary();
+                        if (!cand.distroHint.isEmpty()) {
+                            metaText = DebianUpgradeManager.shortDisplayName(cand.distroHint) + " · " + metaText;
+                        }
+                        if (cand.activeOrMounted) {
+                            metaText += " · " + AppI18n.tr("⚠ Activo/Montado", "⚠ Active/Mounted");
+                        }
+                        TextView metaTv = new TextView(activity);
+                        metaTv.setText(metaText);
+                        metaTv.setTextColor(Color.parseColor(cand.activeOrMounted ? "#E3B341" : "#9EA7B3"));
+                        metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                        metaTv.setPadding(0, dp(activity, 2), 0, 0);
+                        card.addView(metaTv);
+
+                        card.setOnClickListener(v -> {
+                            for (LinearLayout other : candidateCards) {
+                                other.setBackground(makeRoundedBg(activity, "#0D1117", "#30363D", 8));
+                            }
+                            card.setBackground(makeRoundedBg(activity, "#162032", "#58A6FF", 8));
+                            selectedCand[0] = cand;
+                            programmaticPathEdit[0] = true;
+                            try {
+                                srcPathEdit.setText(cand.sourcePath);
+                            } finally {
+                                programmaticPathEdit[0] = false;
+                            }
+                            nameEdit.setText(cand.suggestedName);
+                            if (cand.isImage()) {
+                                rbSrcImg.setChecked(true);
+                                rbDstImg.setChecked(true);
+                                rbSameSize.setChecked(true);
+                            } else {
+                                rbSrcDir.setChecked(true);
+                                for (int i = 0; i < presetMbs.length; i++) {
+                                    if (presetMbs[i] == RootContainerManager.DEFAULT_IMAGE_SIZE_MB) {
+                                        sizeBtns[i].setChecked(true);
+                                        break;
+                                    }
+                                }
+                            }
+                            if (cand.canAdoptInPlace()) {
+                                rbAdopt.setVisibility(View.VISIBLE);
+                                rbAdopt.setChecked(true);
+                            } else {
+                                rbAdopt.setVisibility(View.GONE);
+                                if (rbAdopt.isChecked()) rbCopy.setChecked(true);
+                            }
+                            activeWarnTv.setVisibility(cand.activeOrMounted ? View.VISIBLE : View.GONE);
+                            updatePreview.run();
+                        });
+
+                        candidateCards.add(card);
+                        detectedList.addView(card, cLp);
+                    }
+                });
+            });
+        };
+        rescanBtn.setOnClickListener(v -> runScan.run());
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(content);
+
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+            .setTitle(AppI18n.tr("📥 Importar espacio existente", "📥 Import existing space"))
+            .setView(scroll)
+            .setPositiveButton(AppI18n.tr("Importar", "Import"), null)
+            .setNegativeButton(AppI18n.tr("Cancelar", "Cancel"), null)
+            .create();
+
+        dialog.setOnShowListener(d -> {
+            Button posBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            posBtn.setOnClickListener(v -> {
+                final String srcPath = srcPathEdit.getText().toString().trim();
+                if (!SpaceImportManager.isValidSourcePath(srcPath)) {
+                    Toast.makeText(activity, AppI18n.tr(
+                        "Ingresa una ruta absoluta válida (ej. /data/local/Droidspaces/Containers/debian/rootfs.img).",
+                        "Enter a valid absolute path (e.g. /data/local/Droidspaces/Containers/debian/rootfs.img)."),
+                        Toast.LENGTH_LONG).show();
+                    return;
+                }
+                final String srcType = rbSrcImg.isChecked()
+                    ? RootContainerManager.TYPE_IMG
+                    : RootContainerManager.TYPE_DIR;
+                final String importMode = (rbAdopt.isChecked() && rbAdopt.getVisibility() == View.VISIBLE)
+                    ? SpaceImportManager.MODE_ADOPT
+                    : (rbMove.isChecked() ? SpaceImportManager.MODE_MOVE : SpaceImportManager.MODE_COPY);
+
+                if (SpaceImportManager.MODE_MOVE.equals(importMode)
+                    && !SpaceImportManager.isMoveAllowedForPath(srcPath)) {
+                    Toast.makeText(activity, AppI18n.tr(
+                        "No se permite mover esta ruta protegida. Usa Copiar.",
+                        "Moving this protected path is not allowed. Use Copy."), Toast.LENGTH_LONG).show();
+                    return;
+                }
+
+                String displayName = nameEdit.getText().toString().trim();
+                if (displayName.isEmpty()) {
+                    displayName = SpaceImportManager.deriveSuggestedName(srcPath);
+                }
+
+                final boolean keepSourceSize = SpaceImportManager.MODE_COPY.equals(importMode)
+                    && RootContainerManager.TYPE_IMG.equals(srcType)
+                    && rbDstImg.isChecked()
+                    && rbSameSize.isChecked();
+
+                final RootContainerManager.ContainerSpec targetSpec;
+                if (SpaceImportManager.MODE_ADOPT.equals(importMode)
+                    && selectedCand[0] != null && selectedCand[0].canAdoptInPlace()) {
+                    targetSpec = SpaceImportManager.buildAdoptSpec(selectedCand[0], displayName, nsSwitch.isChecked());
+                } else {
+                    String uniqueId = RootContainerManager.ensureUniqueId(displayName, settings.getAllRootContainers());
+                    String dstType = SpaceImportManager.MODE_COPY.equals(importMode)
+                        ? (rbDstImg.isChecked() ? RootContainerManager.TYPE_IMG : RootContainerManager.TYPE_DIR)
+                        : srcType;
+                    int sizeMb = (keepSourceSize && selectedCand[0] != null && selectedCand[0].virtualSizeMb > 0)
+                        ? RootContainerManager.clampImageSizeMb(selectedCand[0].virtualSizeMb)
+                        : RootContainerManager.DEFAULT_IMAGE_SIZE_MB;
+                    if (!keepSourceSize) {
+                        for (int i = 0; i < sizeBtns.length; i++) {
+                            if (sizeBtns[i].isChecked()) {
+                                sizeMb = presetMbs[i];
+                                break;
+                            }
+                        }
+                    }
+                    String hint = selectedCand[0] != null ? selectedCand[0].distroHint : "";
+                    String rel = SpaceImportManager.detectDistroReleaseFromHint(hint);
+                    targetSpec = RootContainerManager.ContainerSpec.createManaged(
+                        uniqueId, displayName, dstType, rel, sizeMb, nsSwitch.isChecked());
+                }
+
+                final Runnable doExecute = () -> {
+                    dialog.dismiss();
+                    LinearLayout progBox = new LinearLayout(activity);
+                    progBox.setOrientation(LinearLayout.HORIZONTAL);
+                    progBox.setGravity(Gravity.CENTER_VERTICAL);
+                    progBox.setBackgroundColor(Color.parseColor("#0D1117"));
+                    progBox.setPadding(dp(activity, 18), dp(activity, 18), dp(activity, 18), dp(activity, 18));
+                    ProgressBar pb = new ProgressBar(activity);
+                    progBox.addView(pb);
+                    TextView msg = new TextView(activity);
+                    msg.setText(SpaceImportManager.MODE_COPY.equals(importMode)
+                        ? AppI18n.tr("Copiando rootfs y preparando espacio nativo...",
+                            "Copying rootfs & preparing native space...")
+                        : AppI18n.tr("Importando y registrando espacio nativo...",
+                            "Importing & registering native space..."));
+                    msg.setTextColor(Color.parseColor("#E6EDF3"));
+                    msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                    msg.setPadding(dp(activity, 14), 0, 0, 0);
+                    progBox.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    AlertDialog progDlg = new AlertDialog.Builder(activity)
+                        .setTitle(AppI18n.tr("Importando espacio", "Importing space"))
+                        .setView(progBox)
+                        .setCancelable(false)
+                        .create();
+                    progDlg.show();
+
+                    bgExecutor.execute(() -> {
+                        List<SpaceBindMount> mounts = settings.getSpaceBindMounts(
+                            SpaceBindMount.spaceKey(true, targetSpec.id));
+                        final SpaceImportManager.ImportResult res = SpaceImportManager.executeImport(
+                            srcPath, srcType, importMode, targetSpec, keepSourceSize, mounts);
+                        activity.runOnUiThread(() -> {
+                            try { progDlg.dismiss(); } catch (Throwable ignored) {}
+                            if (res.success && res.finalSpec != null) {
+                                settings.upsertCustomRootContainer(res.finalSpec);
+                                Toast.makeText(activity, res.message, Toast.LENGTH_LONG).show();
+                                if (onImported != null) onImported.run();
+                            } else {
+                                String detail = res.message;
+                                if (res.logs != null && !res.logs.isEmpty() && !res.logs.equals(res.message)) {
+                                    String tail = res.logs.length() > 1200
+                                        ? res.logs.substring(res.logs.length() - 1200)
+                                        : res.logs;
+                                    detail = res.message + "\n\n--- Log ---\n" + tail;
+                                }
+                                ScrollView errScroll = new ScrollView(activity);
+                                TextView errTv = new TextView(activity);
+                                errTv.setText(detail);
+                                errTv.setTextColor(Color.parseColor("#E6EDF3"));
+                                errTv.setTypeface(Typeface.MONOSPACE);
+                                errTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                                errTv.setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12));
+                                errTv.setTextIsSelectable(true);
+                                errScroll.setBackgroundColor(Color.parseColor("#0D1117"));
+                                errScroll.addView(errTv);
+                                new AlertDialog.Builder(activity)
+                                    .setTitle(AppI18n.tr("No se pudo importar", "Import failed"))
+                                    .setView(errScroll)
+                                    .setPositiveButton("OK", null)
+                                    .show();
+                            }
+                        });
+                    });
+                };
+
+                if (SpaceImportManager.MODE_MOVE.equals(importMode)) {
+                    new AlertDialog.Builder(activity)
+                        .setTitle(AppI18n.tr("Confirmar movimiento", "Confirm move"))
+                        .setMessage(AppI18n.trf(
+                            "Se moverá '%s' a '%s' (0 MB extra). Si provenía de Droidspaces, ya no arrancará desde esa app.\n\n¿Continuar?",
+                            "'%s' will be moved to '%s' (0 extra MB). If it came from Droidspaces, it will no longer boot from that app.\n\nContinue?",
+                            srcPath, targetSpec.isImageContainer() ? targetSpec.imagePath : targetSpec.rootfsPath))
+                        .setPositiveButton(AppI18n.tr("Mover", "Move"), (cd, cw) -> doExecute.run())
+                        .setNegativeButton(AppI18n.tr("Cancelar", "Cancel"), null)
+                        .show();
+                } else {
+                    doExecute.run();
+                }
+            });
+        });
+
+        dialog.show();
+        runScan.run();
+    }
+
+    private static LinearLayout makeSectionCard(Context ctx, LinearLayout parent, String headerText) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(makeRoundedBg(ctx, "#161B22", "#30363D", 10));
+        card.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(ctx, 10);
+        TextView hdr = new TextView(ctx);
+        hdr.setText(headerText);
+        hdr.setTextColor(Color.parseColor("#8B949E"));
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        hdr.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.setPadding(0, 0, 0, dp(ctx, 6));
+        card.addView(hdr);
+        parent.addView(card, lp);
+        return card;
     }
 
     // -------------------------------------------------------------------------

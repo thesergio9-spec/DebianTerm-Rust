@@ -4288,6 +4288,30 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         content.setBackgroundColor(Color.parseColor("#0D1117"));
         content.setPadding(dp(14), dp(12), dp(14), dp(10));
 
+        final AlertDialog[] createDlgRef = new AlertDialog[1];
+        if (hasRoot) {
+            Button importQuickBtn = new Button(this);
+            importQuickBtn.setText(tr("📥 Importar .img o espacio existente (Droidspaces / backup)", "📥 Import existing .img or space (Droidspaces / backup)"));
+            importQuickBtn.setAllCaps(false);
+            importQuickBtn.setTextColor(Color.parseColor("#79C0FF"));
+            importQuickBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            importQuickBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            importQuickBtn.setBackground(makeRoundedBg("#162032", "#388BFD", 10));
+            importQuickBtn.setMinHeight(0);
+            importQuickBtn.setMinimumHeight(dp(40));
+            importQuickBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+            importQuickBtn.setOnClickListener(v -> {
+                if (createDlgRef[0] != null) createDlgRef[0].dismiss();
+                SpaceExtrasDialogs.showImportSpaceDialog(
+                    MainActivity.this, mBgExecutor, mSettings,
+                    () -> runRequirementsCheckAsync(false, true));
+            });
+            LinearLayout.LayoutParams impLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            impLp.bottomMargin = dp(10);
+            content.addView(importQuickBtn, impLp);
+        }
+
         LinearLayout nameCard = makeDialogSectionCard(content, tr("NOMBRE DEL ESPACIO", "SPACE NAME"));
         final EditText nameEdit = new EditText(this);
         nameEdit.setSingleLine(true);
@@ -4462,7 +4486,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
 
-        new AlertDialog.Builder(this)
+        AlertDialog createDlg = new AlertDialog.Builder(this)
             .setTitle(tr("+ Nuevo espacio Linux", "+ New Linux space"))
             .setView(scroll)
             .setPositiveButton(tr("Crear e instalar", "Create & install"), (d, w) -> {
@@ -4501,7 +4525,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 }
             })
             .setNegativeButton(tr("Cancelar", "Cancel"), null)
-            .show();
+            .create();
+        createDlgRef[0] = createDlg;
+        createDlg.show();
     }
 
     private void showProotSpaceActionsDialog(
@@ -5429,13 +5455,28 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 if (refreshHolder[0] != null) refreshHolder[0].run();
             });
         });
-        Button refreshBtn = makeActionButton(tr("↻ Actualizar", "↻ Refresh"), "#21262D", v -> {
+        Button importBtn = makeActionButton(tr("📥 Importar", "📥 Import"), "#1F6FEB", v -> {
+            if (!mLastReport.hasRoot) {
+                Toast.makeText(this, tr("Se requiere acceso root (Magisk / KernelSU) para importar espacios.", "Root access (Magisk / KernelSU) is required to import spaces."), Toast.LENGTH_LONG).show();
+                return;
+            }
+            SpaceExtrasDialogs.showImportSpaceDialog(
+                MainActivity.this, mBgExecutor, mSettings, () -> {
+                    if (refreshHolder[0] != null) refreshHolder[0].run();
+                    runRequirementsCheckAsync(false, true);
+                });
+        });
+        Button refreshBtn = makeActionButton(tr("↻", "↻"), "#21262D", v -> {
             if (refreshHolder[0] != null) refreshHolder[0].run();
         });
         toolbar.addView(newBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams impTbLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        impTbLp.leftMargin = dp(6);
+        toolbar.addView(importBtn, impTbLp);
         LinearLayout.LayoutParams refLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        refLp.leftMargin = dp(8);
+        refLp.leftMargin = dp(6);
         toolbar.addView(refreshBtn, refLp);
         rootLayout.addView(toolbar);
 
