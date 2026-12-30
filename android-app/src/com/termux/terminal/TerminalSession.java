@@ -49,7 +49,10 @@ public final class TerminalSession extends TerminalOutput {
      * A queue written to from the main thread due to user interaction, and read by another thread which forwards by
      * writing to the {@link #mTerminalFileDescriptor}.
      */
-    final ByteQueue mTerminalToProcessIOQueue = new ByteQueue(4096);
+    final ByteQueue mTerminalToProcessIOQueue = new ByteQueue(64 * 1024);
+    private final Object mWriteOrderLock = new Object();
+    private java.util.concurrent.ExecutorService mLargeWriteExecutor;
+    private int mPendingAsyncWrites = 0;
     /** Buffer to write translate code points into utf8 before writing to mTerminalToProcessIOQueue */
     private final byte[] mUtf8InputBuffer = new byte[5];
 
@@ -187,10 +190,53 @@ public final class TerminalSession extends TerminalOutput {
 
     }
 
-    /** Write data to the shell process. */
+    /** Write data to the shell process without blocking the UI thread on large pastes. */
     @Override
     public void write(byte[] data, int offset, int count) {
-        if (mShellPid > 0) mTerminalToProcessIOQueue.write(data, offset, count);
+        if (mShellPid <= 0 || data == null || count <= 0) return;
+        final int safeOff = Math.max(0, offset);
+        final int safeLen = Math.min(count, data.length - safeOff);
+        if (safeLen <= 0) return;
+
+        synchronized (mWriteOrderLock) {
+            if (safeLen <= 4096 && mPendingAsyncWrites == 0) {
+                mTerminalToProcessIOQueue.write(data, safeOff, safeLen);
+                return;
+            }
+            if (mLargeWriteExecutor == null || mLargeWriteExecutor.isShutdown()) {
+                mLargeWriteExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "TermSessionLargeWrite[pid=" + mShellPid + "]");
+                    t.setDaemon(true);
+                    return t;
+                });
+            }
+            final byte[] copy = java.util.Arrays.copyOfRange(data, safeOff, safeOff + safeLen);
+            mPendingAsyncWrites++;
+            try {
+                mLargeWriteExecutor.execute(() -> {
+                    try {
+                        int pos = 0;
+                        while (pos < copy.length && mShellPid > 0) {
+                            int chunk = Math.min(4096, copy.length - pos);
+                            if (!mTerminalToProcessIOQueue.write(copy, pos, chunk)) {
+                                break;
+                            }
+                            pos += chunk;
+                        }
+                    } finally {
+                        synchronized (mWriteOrderLock) {
+                            if (mPendingAsyncWrites > 0) {
+                                mPendingAsyncWrites--;
+                            }
+                        }
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                if (mPendingAsyncWrites > 0) {
+                    mPendingAsyncWrites--;
+                }
+            }
+        }
     }
 
     /** Write the Unicode code point to the terminal encoded in UTF-8. */
@@ -348,6 +394,13 @@ public final class TerminalSession extends TerminalOutput {
 
         // Stop the reader and writer threads, and close the I/O streams
         mTerminalToProcessIOQueue.close();
+        synchronized (mWriteOrderLock) {
+            mPendingAsyncWrites = 0;
+            if (mLargeWriteExecutor != null) {
+                mLargeWriteExecutor.shutdownNow();
+                mLargeWriteExecutor = null;
+            }
+        }
         mProcessToTerminalIOQueue.close();
         closeTerminalFdOnce();
     }

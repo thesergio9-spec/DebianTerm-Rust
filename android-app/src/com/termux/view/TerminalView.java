@@ -365,6 +365,7 @@ public final class TerminalView extends View {
     public boolean attachSession(TerminalSession session) {
         if (session == mTermSession) return false;
 
+        stopTextSelectionMode(true);
         mScroller.forceFinished(true);
         mTermSession = session;
         mEmulator = null;
@@ -438,8 +439,15 @@ public final class TerminalView extends View {
                 if (mEmulator == null) return true;
 
                 Editable content = getEditable();
-                sendTextToTerminal(content);
+                String committed = content.toString();
                 content.clear();
+                if (shouldUseBracketedPasteForImeText(committed)) {
+                    stopTextSelectionMode(true);
+                    snapToBottomOnInputIfUnlocked();
+                    mEmulator.paste(committed);
+                } else {
+                    sendTextToTerminal(committed);
+                }
                 return true;
             }
 
@@ -448,9 +456,16 @@ public final class TerminalView extends View {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
                     mClient.logInfo(LOG_TAG, "IME: deleteSurroundingText(" + leftLength + ", " + rightLength + ")");
                 }
-                // The stock Samsung keyboard with 'Auto check spelling' enabled sends leftLength > 1.
-                KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
-                for (int i = 0; i < leftLength; i++) sendKeyEvent(deleteKey);
+                if (mEmulator == null) return true;
+                // Gboard / Samsung keyboards on Android 12-15 may send deleteSurroundingText(0, 0)
+                // when Backspace is pressed on an empty IME buffer.
+                int count = (leftLength == 0 && rightLength == 0) ? 1 : Math.max(0, leftLength);
+                KeyEvent downKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
+                KeyEvent upKey = new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL);
+                for (int i = 0; i < count; i++) {
+                    sendKeyEvent(downKey);
+                    sendKeyEvent(upKey);
+                }
                 return super.deleteSurroundingText(leftLength, rightLength);
             }
 
@@ -764,12 +779,17 @@ public final class TerminalView extends View {
                 return true;
             } else if (event.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) {
                 ClipboardManager clipboardManager = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                ClipData clipData = clipboardManager.getPrimaryClip();
-                if (clipData != null) {
-                    ClipData.Item clipItem = clipData.getItemAt(0);
-                    if (clipItem != null) {
-                        CharSequence text = clipItem.coerceToText(getContext());
-                        if (!TextUtils.isEmpty(text)) mEmulator.paste(text.toString());
+                if (clipboardManager != null) {
+                    ClipData clipData = clipboardManager.getPrimaryClip();
+                    if (clipData != null && clipData.getItemCount() > 0) {
+                        ClipData.Item clipItem = clipData.getItemAt(0);
+                        if (clipItem != null) {
+                            CharSequence text = clipItem.coerceToText(getContext());
+                            if (!TextUtils.isEmpty(text)) {
+                                snapToBottomOnInputIfUnlocked();
+                                mEmulator.paste(text.toString());
+                            }
+                        }
                     }
                 }
             } else if (mEmulator.isMouseTrackingActive()) { // BUTTON_PRIMARY.
@@ -816,7 +836,7 @@ public final class TerminalView extends View {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             cancelRequestAutoFill();
             if (isSelectingText()) {
-                stopTextSelectionMode();
+                stopTextSelectionMode(true);
                 return true;
             } else if (mClient.shouldBackButtonBeMappedToEscape()) {
                 // Intercept back button to treat it as escape:
@@ -937,14 +957,18 @@ public final class TerminalView extends View {
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logInfo(LOG_TAG, "onKeyDown(keyCode=" + keyCode + ", isSystem()=" + event.isSystem() + ", event=" + event + ")");
         if (mEmulator == null) return true;
-        if (isSelectingText()) {
-            stopTextSelectionMode();
-        }
 
+        // Let client shortcuts (e.g. Ctrl+Shift+C copy) inspect active selection before clearing it,
+        // and never clear selection on pure modifier key presses (Ctrl/Shift/Alt).
         if (mClient.onKeyDown(keyCode, event, mTermSession)) {
             invalidate();
             return true;
-        } else if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
+        }
+        if (isSelectingText() && !KeyEvent.isModifierKey(keyCode)) {
+            stopTextSelectionMode(true);
+        }
+
+        if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
             return super.onKeyDown(keyCode, event);
         } else if (event.getAction() == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
             mTermSession.write(event.getCharacters());
@@ -1086,6 +1110,15 @@ public final class TerminalView extends View {
         snapToBottomOnInputIfUnlocked();
         mTermSession.write(code);
         return true;
+    }
+
+    public static boolean shouldUseBracketedPasteForImeText(String text) {
+        if (text == null || text.length() <= 1) return false;
+        return text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0 || text.indexOf('\u001b') >= 0;
+    }
+
+    public void snapToBottomIfUnlocked() {
+        snapToBottomOnInputIfUnlocked();
     }
 
     private void snapToBottomOnInputIfUnlocked() {
@@ -1379,7 +1412,7 @@ public final class TerminalView extends View {
     }
 
     public int getCursorY(float y) {
-        return (int) (((y - 40 + mSubRowOffsetPixels) / mRenderer.mFontLineSpacing) + mTopRow);
+        return (int) Math.floor(((y - mRenderer.mFontLineSpacingAndAscent + mSubRowOffsetPixels) / mRenderer.mFontLineSpacing)) + mTopRow;
     }
 
     public int getPointX(int cx) {
@@ -1390,7 +1423,7 @@ public final class TerminalView extends View {
     }
 
     public int getPointY(int cy) {
-        return Math.round((cy - mTopRow) * mRenderer.mFontLineSpacing - mSubRowOffsetPixels);
+        return Math.round(mRenderer.mFontLineSpacingAndAscent + (cy - mTopRow) * mRenderer.mFontLineSpacing - mSubRowOffsetPixels);
     }
 
     public int getTopRow() {
@@ -1804,8 +1837,8 @@ public final class TerminalView extends View {
         getTextSelectionCursorController().show(event);
     }
 
-    private boolean hideTextSelectionCursors() {
-        return getTextSelectionCursorController().hide();
+    private boolean hideTextSelectionCursors(boolean force) {
+        return mTextSelectionCursorController != null && mTextSelectionCursorController.hide(force);
     }
 
     private void renderTextSelection() {
@@ -1860,7 +1893,11 @@ public final class TerminalView extends View {
     }
 
     public void stopTextSelectionMode() {
-        if (hideTextSelectionCursors()) {
+        stopTextSelectionMode(false);
+    }
+
+    public void stopTextSelectionMode(boolean force) {
+        if (hideTextSelectionCursors(force)) {
             mClient.copyModeChanged(isSelectingText());
             invalidate();
         }
@@ -1893,7 +1930,7 @@ public final class TerminalView extends View {
         if (mTextSelectionCursorController != null) {
             // Might solve the following exception
             // android.view.WindowLeaked: Activity com.termux.app.TermuxActivity has leaked window android.widget.PopupWindow
-            stopTextSelectionMode();
+            stopTextSelectionMode(true);
 
             getViewTreeObserver().removeOnTouchModeChangeListener(mTextSelectionCursorController);
             mTextSelectionCursorController.onDetached();

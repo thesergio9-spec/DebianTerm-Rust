@@ -296,7 +296,7 @@ impl TerminalBuffer {
 
         for row in y1..=y2 {
             let x1 = if row == y1 { (sel_x1.max(0) as usize).min(cols) } else { 0 };
-            let x2 = if row == y2 { ((sel_x2.max(0) as usize) + 1).min(cols) } else { cols };
+            let mut x2 = if row == y2 { ((sel_x2.max(0) as usize) + 1).min(cols) } else { cols };
             let row_line_wrap = self.get_line_wrap(row);
             let mut effective_line_wrap = row_line_wrap;
             let mut last_printing_idx: Option<usize> = None;
@@ -304,6 +304,9 @@ impl TerminalBuffer {
             let mut end_idx = 0usize;
 
             if let Some(line) = self.line_at_external(row) {
+                if x2 > x1 && x2 < cols && line.wide_display_character_starting_at(x2 - 1) {
+                    x2 = (x2 + 1).min(cols);
+                }
                 start_idx = if x1 < cols { line.find_start_of_column(x1) } else { line.space_used };
                 end_idx = if x2 < cols { line.find_start_of_column(x2) } else { line.space_used };
                 if end_idx == start_idx && x2 < cols {
@@ -397,4 +400,21 @@ impl TerminalBuffer {
 #[inline]
 fn is_horizontal_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\u{00A0}' | '\u{2000}'..='\u{200B}' | '\u{202F}' | '\u{205F}' | '\u{3000}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_ending_on_wide_char_leading_cell_includes_wide_char() {
+        let mut buf = TerminalBuffer::new(20, 40, 10);
+        for (i, ch) in "hi: ".chars().enumerate() {
+            buf.set_char(i, 0, ch as u32, NORMAL);
+        }
+        buf.set_char(4, 0, '🐧' as u32, NORMAL);
+        assert_eq!(buf.get_selected_text(0, 0, 4, 0, true, false), "hi: 🐧");
+        assert_eq!(buf.get_selected_text(0, 0, 5, 0, true, false), "hi: 🐧");
+        assert_eq!(buf.get_selected_text(4, 0, 4, 0, true, false), "🐧");
+    }
 }

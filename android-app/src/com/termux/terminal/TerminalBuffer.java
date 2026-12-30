@@ -88,9 +88,12 @@ public final class TerminalBuffer {
                 x2 = columns;
             }
             TerminalRow lineObject = mLines[externalToInternalRow(row)];
+            if (x2 > x1 && x2 < columns && lineObject.wideDisplayCharacterStartingAt(x2 - 1)) {
+                x2 = Math.min(columns, x2 + 1);
+            }
             int x1Index = lineObject.findStartOfColumn(x1);
             int x2Index = (x2 < mColumns) ? lineObject.findStartOfColumn(x2) : lineObject.getSpaceUsed();
-            if (x2Index == x1Index) {
+            if (x2Index == x1Index && x2 < mColumns) {
                 // Selected the start of a wide character.
                 x2Index = lineObject.findStartOfColumn(x2 + 1);
             }

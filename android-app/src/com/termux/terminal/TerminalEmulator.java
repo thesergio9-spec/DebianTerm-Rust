@@ -3337,6 +3337,15 @@ public final class TerminalEmulator {
         return mScreen.getSelectedText(x1, y1, x2, y2, joinBack, joinFull);
     }
 
+    /** Returns the full scrollback + screen text with wrapped lines joined cleanly. */
+    public String getTranscriptTextWithFullLinesJoined() {
+        if (mRustHandle > 0L) {
+            String s = RustBridge.nativeTermGetTranscript(mRustHandle);
+            return s != null ? s : "";
+        }
+        return mScreen.getTranscriptTextWithFullLinesJoined();
+    }
+
     /** Get the terminal session's title (null if not set). */
     public String getTitle() {
         if (mRustHandle > 0L) {
@@ -3356,8 +3365,9 @@ public final class TerminalEmulator {
 
     /** If DECSET 2004 is set, prefix paste with "\033[200~" and suffix with "\033[201~". */
     public void paste(String text) {
+        if (text == null || text.isEmpty()) return;
         if (mRustHandle > 0L) {
-            writeRustReplies(RustBridge.nativeTermPaste(mRustHandle, text != null ? text : ""));
+            writeRustReplies(RustBridge.nativeTermPaste(mRustHandle, text));
             return;
         }
         // First: Always remove escape key and C1 control characters [0x80,0x9F]:
@@ -3367,9 +3377,11 @@ public final class TerminalEmulator {
 
         // Then: Implement bracketed paste mode if enabled:
         boolean bracketed = isDecsetInternalBitSet(DECSET_BIT_BRACKETED_PASTE_MODE);
-        if (bracketed) mSession.write("\033[200~");
-        mSession.write(text);
-        if (bracketed) mSession.write("\033[201~");
+        if (bracketed) {
+            mSession.write("\033[200~" + text + "\033[201~");
+        } else {
+            mSession.write(text);
+        }
     }
 
     /** http://www.vt100.net/docs/vt510-rm/DECSC */

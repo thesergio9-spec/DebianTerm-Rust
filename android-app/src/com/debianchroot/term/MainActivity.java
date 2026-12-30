@@ -113,6 +113,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     private static final int CTX_SHARE_TEXT = 102;
     private static final int CTX_PASTE = 103;
     private static final int CTX_RESET_TERM = 104;
+    private static final int CTX_COPY_VISIBLE = 105;
+    private static final int CTX_COPY_ALL = 106;
     private static final String PERM_POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
     private static final int REQ_POST_NOTIFICATIONS = 2001;
     private static final int REQ_STORAGE_PERMISSION = 2002;
@@ -589,6 +591,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mX11Handler.removeCallbacks(mX11ConnectRunnable);
         updateDesktopPowerState();
         if (mTerminalView != null) {
+            mTerminalView.stopTextSelectionMode(true);
             mTerminalView.setTerminalCursorBlinkerState(false, true);
         }
         if (mBound && mService != null) {
@@ -628,7 +631,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             return;
         }
         if (isTerminalVisible() && mTerminalView != null && mTerminalView.isSelectingText()) {
-            mTerminalView.stopTextSelectionMode();
+            mTerminalView.stopTextSelectionMode(true);
             return;
         }
         super.onBackPressed();
@@ -837,7 +840,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         }
         if (mDrawerLayout != null) mDrawerLayout.setVisibility(View.GONE);
         if (mDesktopView != null) mDesktopView.setVisibility(View.GONE);
-        if (mTerminalView != null) mTerminalView.setTerminalCursorBlinkerState(false, true);
+        if (mTerminalView != null) {
+            mTerminalView.stopTextSelectionMode(true);
+            mTerminalView.setTerminalCursorBlinkerState(false, true);
+        }
         if (mDashboardView != null) mDashboardView.setVisibility(View.VISIBLE);
         updateDesktopPowerState();
         if (mService != null) {
@@ -875,7 +881,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             if (mDrawerLayout.isDrawerOpen()) mDrawerLayout.closeDrawer();
             mDrawerLayout.setVisibility(View.GONE);
         }
-        if (mTerminalView != null) mTerminalView.setTerminalCursorBlinkerState(false, true);
+        if (mTerminalView != null) {
+            mTerminalView.stopTextSelectionMode(true);
+            mTerminalView.setTerminalCursorBlinkerState(false, true);
+        }
         if (mDesktopView != null) mDesktopView.setVisibility(View.VISIBLE);
         updateDesktopPowerState();
         getWindow().setSoftInputMode(
@@ -1846,6 +1855,9 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         SlideDrawerLayout drawer = new SlideDrawerLayout(this, mainContainer, drawerContent);
         drawer.setDrawerListener(isOpen -> {
             if (isOpen) {
+                if (mTerminalView != null) {
+                    mTerminalView.stopTextSelectionMode(true);
+                }
                 refreshDrawerSessions();
                 updateWakeLockUi();
             } else {
@@ -2070,6 +2082,10 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         card.addView(makeCleanMenuItemRow("⎘", tr("Pegar desde portapapeles", "Paste from clipboard"), null, () -> {
             dlg.dismiss();
             pasteFromClipboard();
+        }));
+        card.addView(makeCleanMenuItemRow("❐", tr("Copiar pantalla visible", "Copy visible screen"), null, () -> {
+            dlg.dismiss();
+            copyVisibleScreenText();
         }));
         card.addView(makeCleanMenuItemRow("⌕", tr("Buscar en terminal", "Search in terminal"), null, () -> {
             dlg.dismiss();
@@ -3243,6 +3259,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         mActiveDesktopSession = null;
         mCurrentSession = null;
         if (mTerminalView != null) {
+            mTerminalView.stopTextSelectionMode(true);
             mTerminalView.setTerminalCursorBlinkerState(false, true);
         }
         if (mService != null) {
@@ -9059,17 +9076,50 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) return;
         ClipData clip = cm.getPrimaryClip();
-        if (clip != null && clip.getItemCount() > 0) {
-            CharSequence text = clip.getItemAt(0).coerceToText(this);
-            if (!TextUtils.isEmpty(text)) {
-                TerminalEmulator em = mCurrentSession.getEmulator();
-                if (em != null) {
-                    em.paste(text.toString());
-                } else {
-                    mCurrentSession.write(text.toString());
-                }
-            }
+        CharSequence text = (clip != null && clip.getItemCount() > 0)
+            ? clip.getItemAt(0).coerceToText(this)
+            : null;
+        if (TextUtils.isEmpty(text)) {
+            Toast.makeText(this, tr("Portapapeles vacío", "Clipboard is empty"), Toast.LENGTH_SHORT).show();
+            return;
         }
+        if (mTerminalView != null) {
+            mTerminalView.snapToBottomIfUnlocked();
+        }
+        TerminalEmulator em = mCurrentSession.getEmulator();
+        if (em != null) {
+            em.paste(text.toString());
+        } else {
+            mCurrentSession.write(text.toString());
+        }
+    }
+
+    private void copyVisibleScreenText() {
+        if (mCurrentSession == null || mTerminalView == null) return;
+        TerminalEmulator em = mCurrentSession.getEmulator();
+        if (em == null) return;
+        int topRow = mTerminalView.getTopRow();
+        int endRow = Math.min(em.mRows - 1, topRow + em.getVisualRows() - 1);
+        String raw = em.getSelectedText(0, topRow, em.mColumns - 1, endRow);
+        String cleaned = com.termux.view.textselection.TextSelectionCursorController.cleanSelectedText(
+            raw, null, 0, topRow, endRow);
+        if (TextUtils.isEmpty(cleaned)) {
+            Toast.makeText(this, tr("Sin texto visible para copiar", "No visible text to copy"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        onCopyTextToClipboard(mCurrentSession, cleaned);
+    }
+
+    private void copyFullTranscriptText() {
+        if (mCurrentSession == null) return;
+        TerminalEmulator em = mCurrentSession.getEmulator();
+        if (em == null) return;
+        String text = em.getTranscriptTextWithFullLinesJoined();
+        if (TextUtils.isEmpty(text)) {
+            Toast.makeText(this, tr("Historial vacío", "History is empty"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        onCopyTextToClipboard(mCurrentSession, text);
     }
 
     // -------------------------------------------------------------------------
@@ -9087,6 +9137,8 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (!TextUtils.isEmpty(stored)) {
             menu.add(Menu.NONE, CTX_SHARE_TEXT, Menu.NONE, tr("Compartir selección", "Share selection"));
         }
+        menu.add(Menu.NONE, CTX_COPY_VISIBLE, Menu.NONE, tr("Copiar pantalla visible", "Copy visible screen"));
+        menu.add(Menu.NONE, CTX_COPY_ALL, Menu.NONE, tr("Copiar historial completo", "Copy full history"));
         menu.add(Menu.NONE, CTX_PASTE, Menu.NONE, tr("Pegar", "Paste"));
         menu.add(Menu.NONE, CTX_RESET_TERM, Menu.NONE, tr("Reiniciar estado de terminal", "Reset terminal state"));
     }
@@ -9109,6 +9161,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 share.putExtra(Intent.EXTRA_TEXT, stored);
                 startActivity(Intent.createChooser(share, tr("Compartir texto", "Share text")));
             }
+            return true;
+        } else if (id == CTX_COPY_VISIBLE) {
+            copyVisibleScreenText();
+            return true;
+        } else if (id == CTX_COPY_ALL) {
+            copyFullTranscriptText();
             return true;
         } else if (id == CTX_PASTE) {
             pasteFromClipboard();
@@ -9190,6 +9248,26 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
         if (keyCode == KeyEvent.KEYCODE_ENTER && session != null && !session.isRunning()) {
             closeSession(session, false);
             return true;
+        }
+        if (e != null && e.isCtrlPressed() && e.isShiftPressed()) {
+            if (keyCode == KeyEvent.KEYCODE_C) {
+                if (mTerminalView != null && mTerminalView.isSelectingText()) {
+                    String sel = mTerminalView.getSelectedText();
+                    if (!TextUtils.isEmpty(sel)) {
+                        onCopyTextToClipboard(session, sel);
+                    }
+                    mTerminalView.stopTextSelectionMode(true);
+                } else {
+                    Toast.makeText(this, tr("Sin texto seleccionado", "No text selected"), Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            } else if (keyCode == KeyEvent.KEYCODE_V) {
+                if (mTerminalView != null && mTerminalView.isSelectingText()) {
+                    mTerminalView.stopTextSelectionMode(true);
+                }
+                pasteFromClipboard();
+                return true;
+            }
         }
         return false;
     }

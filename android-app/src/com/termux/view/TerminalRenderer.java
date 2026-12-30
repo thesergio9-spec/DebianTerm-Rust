@@ -298,6 +298,7 @@ public final class TerminalRenderer {
             int lastRunStartIndex = 0;
             boolean lastRunFontWidthMismatch = false;
             int currentCharIndex = 0;
+            int finalColumn = 0;
             float measuredWidthForRun = 0.f;
 
             for (int column = 0; column < columns && currentCharIndex < charsUsedInLine; ) {
@@ -347,6 +348,7 @@ public final class TerminalRenderer {
                 }
                 measuredWidthForRun += measuredCodePointWidth;
                 column += codePointWcWidth;
+                finalColumn = column;
                 currentCharIndex += charsForCodePoint;
                 while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
                     int step = (Character.isHighSurrogate(line[currentCharIndex]) && currentCharIndex + 1 < charsUsedInLine) ? 2 : 1;
@@ -355,7 +357,7 @@ public final class TerminalRenderer {
             }
 
             if (lastRunStartColumn >= 0) {
-                final int columnWidthSinceLastRun = columns - lastRunStartColumn;
+                final int columnWidthSinceLastRun = Math.max(1, Math.min(columns, finalColumn) - lastRunStartColumn);
                 final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
                 int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
                 boolean invertCursorTextColor = lastRunInsideCursor

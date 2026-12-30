@@ -185,7 +185,8 @@ public final class VerifyAll {
         testCustomBindMountsAndSpaceServicesContract();
         testNativeSpaceImporterContract();
         testMultiSpaceConcurrencyAndIsolationContract();
-        System.out.println("ALL 44 VERIFICATION TESTS PASSED.");
+        testTerminalSelectionCopyPasteAndImeHardening();
+        System.out.println("ALL 45 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -1499,8 +1500,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"2.8.1\""),
-            "AndroidManifest must bump versionCode=31 / versionName=2.8.1");
+        check(manifest.contains("android:versionCode=\"32\"") && manifest.contains("android:versionName=\"2.8.2\""),
+            "AndroidManifest must bump versionCode=32 / versionName=2.8.2");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3974,6 +3975,77 @@ public final class VerifyAll {
         shSyntaxCheck("proot-space-2-tmp", p2Script);
 
         System.out.println("[PASS] Test 44: Multi-space concurrency hardening (MS_PRIVATE /dev, loop detach, per-space sessions & PROOT_TMP_DIR)");
+    }
+
+    private static void testTerminalSelectionCopyPasteAndImeHardening() throws Exception {
+        // 1. Combining marks & emoji variation selectors (U+FE0F) must NOT trap handle drag in computeValidCursorColumn
+        String lineWithCombining = "ok \u26A0\uFE0F cafe\u0301 test \uD83D\uDC27 end";
+        int pastEmoji = com.termux.view.textselection.TextSelectionCursorController.computeValidCursorColumn(
+            lineWithCombining, 14, 80);
+        check(pastEmoji == 14,
+            "Handle drag past U+FE0F / combining accent must NOT snap backward, got col=" + pastEmoji);
+        // Dragging onto trailing half of wide char 🐧 (after "ok ⚠ cafe test " -> col 15, wide cols 15..16) snaps cleanly
+        int wideSnap = com.termux.view.textselection.TextSelectionCursorController.computeValidCursorColumn(
+            "ab\uD83D\uDC27cd", 3, 80);
+        check(wideSnap == 4, "Dragging onto second half of wide emoji at cols 2..3 must snap to col 4, got " + wideSnap);
+
+        // 2. Initial long-press word expansion: blank space must NOT expand into adjacent words; words/URLs must expand cleanly
+        int[] onSpace = com.termux.view.textselection.TextSelectionCursorController.computeInitialWordBounds(
+            "echo https://debian.org  tail", 23, 80);
+        check(onSpace[0] == 23 && onSpace[1] == 23,
+            "Long-press on whitespace must NOT expand into adjacent words, got [" + onSpace[0] + "," + onSpace[1] + "]");
+        int[] onUrl = com.termux.view.textselection.TextSelectionCursorController.computeInitialWordBounds(
+            "echo https://debian.org  tail", 10, 80);
+        check(onUrl[0] == 5 && onUrl[1] == 22,
+            "Long-press on URL must expand to exact token [5,22], got [" + onUrl[0] + "," + onUrl[1] + "]");
+
+        // 3. Multi-char selection ending on leading cell of a wide character (emoji/CJK) must include the wide character
+        RecordingOutput out = new RecordingOutput();
+        TerminalEmulator em = new TerminalEmulator(out, 20, 10, 10, 20, 100, new StubSessionClient());
+        feed(em, "hi: \uD83D\uDC27");
+        String selLeading = em.getSelectedText(0, 0, 4, 0);
+        String selTrailing = em.getSelectedText(0, 0, 5, 0);
+        check("hi: \uD83D\uDC27".equals(selLeading) && "hi: \uD83D\uDC27".equals(selTrailing),
+            "Selection ending on leading half of wide char must include wide char, got: [" + selLeading + "] / [" + selTrailing + "]");
+
+        // 4. Bracketed paste detection for multi-line / ESC IME commits (e.g. Gboard clipboard strip)
+        check(!TerminalView.shouldUseBracketedPasteForImeText("a"), "Single char must not use bracketed paste");
+        check(!TerminalView.shouldUseBracketedPasteForImeText("hello world"), "Single-line word must use normal IME commit");
+        check(TerminalView.shouldUseBracketedPasteForImeText("echo 1\necho 2"),
+            "Multi-line IME commit must route through bracketed paste");
+        check(TerminalView.shouldUseBracketedPasteForImeText("safe\u001b[31m"),
+            "ESC-bearing IME commit must route through paste sanitizer");
+
+        // 5. Bracketed paste output check (DECSET 2004) + getTranscriptTextWithFullLinesJoined API
+        feed(em, "\033[?2004h");
+        out.drainAscii();
+        em.paste("line1\nline2\u001b[31m");
+        String pasted = out.drainAscii();
+        check("\033[200~line1\rline2[31m\033[201~".equals(pasted),
+            "Bracketed paste must sanitize ESC and wrap with 200~/201~, got: " + pasted.replace("\033", "<ESC>"));
+        check(em.getTranscriptTextWithFullLinesJoined().contains("hi:"),
+            "TerminalEmulator.getTranscriptTextWithFullLinesJoined must return screen/transcript text");
+
+        // 6. Contract checks: forced stopTextSelectionMode(boolean), snapToBottomIfUnlocked, Ctrl+Shift+C/V, 64KB queue
+        Method stopForce = TerminalView.class.getMethod("stopTextSelectionMode", boolean.class);
+        Method snapBottom = TerminalView.class.getMethod("snapToBottomIfUnlocked");
+        check(Modifier.isPublic(stopForce.getModifiers()) && Modifier.isPublic(snapBottom.getModifiers()),
+            "TerminalView must expose stopTextSelectionMode(boolean) and snapToBottomIfUnlocked()");
+        String tvSrc = new String(Files.readAllBytes(Paths.get("src/com/termux/view/TerminalView.java")), StandardCharsets.UTF_8);
+        check(!tvSrc.contains("y - 40 + mSubRowOffsetPixels")
+            && tvSrc.contains("KeyEvent.isModifierKey(keyCode)")
+            && tvSrc.contains("leftLength == 0 && rightLength == 0"),
+            "TerminalView must remove magic -40 Y offset, preserve selection on modifier keys, and handle empty deleteSurroundingText");
+        String ctrlSrc = new String(Files.readAllBytes(Paths.get("src/com/termux/view/textselection/TextSelectionCursorController.java")), StandardCharsets.UTF_8);
+        check(ctrlSrc.contains("topRow + visRows - 1") && ctrlSrc.contains("hide(boolean force)")
+            && ctrlSrc.contains("mIsHiding"),
+            "TextSelectionCursorController must auto-scroll at visRows-1 and support forced hide + onDestroyActionMode cleanup");
+        String mainSrc = new String(Files.readAllBytes(Paths.get("src/com/debianchroot/term/MainActivity.java")), StandardCharsets.UTF_8);
+        check(mainSrc.contains("KeyEvent.KEYCODE_C") && mainSrc.contains("KeyEvent.KEYCODE_V")
+            && mainSrc.contains("CTX_COPY_VISIBLE") && mainSrc.contains("CTX_COPY_ALL"),
+            "MainActivity must support Ctrl+Shift+C/V shortcuts and Copy visible/full history actions");
+
+        System.out.println("[PASS] Test 45: Terminal selection handles, wide-char copy parity, Gboard bracketed paste, Ctrl+Shift+C/V & 64KB non-blocking paste");
     }
 
     private static String fetchText(String urlStr) throws Exception {

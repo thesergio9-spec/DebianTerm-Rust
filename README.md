@@ -4,7 +4,7 @@
 
 Safe Rust (`#![forbid(unsafe_code)]`) implementation of **DebianTerm**'s terminal emulation, graphics decoding, archive extraction, and isolated POSIX PTY engines (Hybrid Option 1 architecture) with **automatic Java fallback** and full Android UI, Native X11 (`libXlorie`), VNC, Root Multi-Container Manager, and Safe Debian Upgrade Wizard.
 
-> **Download Signed Hybrid APK (`v2.8.1-rust` • `arm64-v8a` + `armeabi-v7a` Rust native core + static Rust runtime helper `libdebianterm_rt.so`):** [Latest Release](https://github.com/thesergio9-spec/DebianTerm-Rust/releases/latest)
+> **Download Signed Hybrid APK (`v2.8.2-rust` • `arm64-v8a` + `armeabi-v7a` Rust native core + static Rust runtime helper `libdebianterm_rt.so`):** [Latest Release](https://github.com/thesergio9-spec/DebianTerm-Rust/releases/latest)
 
 ## Architecture (Option 1 — Hybrid Core)
 
@@ -70,7 +70,7 @@ python3 parity/run_phase2_parity_and_bench.py parity --seeds 50
 # Assemble & sign Android Hybrid APK (bundling jniLibs/arm64-v8a/libdebianterm_core.so + automatic Java fallback)
 bash android-app/build-apk.sh
 
-# Run full Android/Java verification suite (44 JVM tests covering UI, i18n, Multi-Space Concurrency & Mount Isolation, Native Space Importer, Native Rust Runtime Helper, Fast Session Exit, Custom Bind Mounts, Per-Space Services & Autostart, Multi-Distro Catalog, Root & PRoot Spaces, Chroot Lifecycle, Upgrade Wizard, Clean Copy & Multi-ABI Rust contract)
+# Run full Android/Java verification suite (45 JVM tests covering Terminal Selection/Copy/Paste/IME, UI, i18n, Multi-Space Concurrency & Mount Isolation, Native Space Importer, Native Rust Runtime Helper, Fast Session Exit, Custom Bind Mounts, Per-Space Services & Autostart, Multi-Distro Catalog, Root & PRoot Spaces, Chroot Lifecycle, Upgrade Wizard, Clean Copy & Multi-ABI Rust contract)
 (cd android-app && mkdir -p build/test-classes && \
   javac -encoding UTF-8 -cp build/classes:/opt/android-sdk/android.jar:libs/xz-1.9.jar -d build/test-classes tests/VerifyAll.java && \
   java -cp build/test-classes:build/classes:/opt/android-sdk/android.jar:libs/xz-1.9.jar VerifyAll)

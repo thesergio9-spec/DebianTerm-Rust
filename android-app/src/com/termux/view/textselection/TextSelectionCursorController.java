@@ -25,6 +25,7 @@ public class TextSelectionCursorController implements CursorController {
     private final TextSelectionHandleView mStartHandle, mEndHandle;
     private String mStoredSelectedText;
     private boolean mIsSelectingText = false;
+    private boolean mIsHiding = false;
     private long mShowStartTime = System.currentTimeMillis();
 
     private final int mHandleHeight;
@@ -56,25 +57,34 @@ public class TextSelectionCursorController implements CursorController {
 
     @Override
     public boolean hide() {
+        return hide(false);
+    }
+
+    public boolean hide(boolean force) {
         if (!isActive()) return false;
 
-        // prevent hide calls right after a show call, like long pressing the down key
-        // 300ms seems long enough that it wouldn't cause hide problems if action button
-        // is quickly clicked after the show, otherwise decrease it
-        if (System.currentTimeMillis() - mShowStartTime < 300) {
+        // Prevent accidental hide right after long-press bounce, but always honor explicit
+        // user actions (Copy, Paste, More, Back, view/session switch, detach).
+        if (!force && System.currentTimeMillis() - mShowStartTime < 300) {
             return false;
         }
 
-        mStartHandle.hide();
-        mEndHandle.hide();
+        mIsHiding = true;
+        try {
+            mStartHandle.hide();
+            mEndHandle.hide();
 
-        if (mActionMode != null) {
-            // This will hide the TextSelectionCursorController
-            mActionMode.finish();
+            ActionMode mode = mActionMode;
+            mActionMode = null;
+            if (mode != null) {
+                mode.finish();
+            }
+
+            mSelX1 = mSelY1 = mSelX2 = mSelY2 = -1;
+            mIsSelectingText = false;
+        } finally {
+            mIsHiding = false;
         }
-
-        mSelX1 = mSelY1 = mSelX2 = mSelY2 = -1;
-        mIsSelectingText = false;
 
         return true;
     }
@@ -93,18 +103,60 @@ public class TextSelectionCursorController implements CursorController {
 
     public void setInitialTextSelectionPosition(MotionEvent event) {
         int[] columnAndRow = terminalView.getColumnAndRow(event, true);
-        mSelX1 = mSelX2 = columnAndRow[0];
-        mSelY1 = mSelY2 = columnAndRow[1];
+        int cols = Math.max(1, terminalView.mEmulator.mColumns);
+        int scrollRows = terminalView.mEmulator.getActiveRows() - terminalView.mEmulator.mRows;
+        int tapX = Math.max(0, Math.min(cols - 1, columnAndRow[0]));
+        int tapY = Math.max(-scrollRows, Math.min(terminalView.mEmulator.mRows - 1, columnAndRow[1]));
+        mSelY1 = mSelY2 = tapY;
 
-        if (!" ".equals(terminalView.mEmulator.getSelectedText(mSelX1, mSelY1, mSelX1, mSelY1))) {
-            // Selecting something other than whitespace. Expand to word.
-            while (mSelX1 > 0 && !"".equals(terminalView.mEmulator.getSelectedText(mSelX1 - 1, mSelY1, mSelX1 - 1, mSelY1))) {
-                mSelX1--;
-            }
-            while (mSelX2 < terminalView.mEmulator.mColumns - 1 && !"".equals(terminalView.mEmulator.getSelectedText(mSelX2 + 1, mSelY1, mSelX2 + 1, mSelY1))) {
-                mSelX2++;
-            }
+        String rowText = terminalView.mEmulator.getSelectedText(0, tapY, cols - 1, tapY, false, false);
+        int[] bounds = computeInitialWordBounds(rowText, tapX, cols);
+        mSelX1 = bounds[0];
+        mSelX2 = bounds[1];
+    }
+
+    /**
+     * Expands a long-press column to its surrounding non-whitespace token in a single pass.
+     * Leaves blank cells unexpanded (fixing empty-string comparison bug) and respects wide/combining chars.
+     */
+    public static int[] computeInitialWordBounds(String rowText, int tapCol, int columns) {
+        int cols = Math.max(1, columns);
+        int safeTap = Math.max(0, Math.min(cols - 1, tapCol));
+        if (rowText == null || rowText.isEmpty()) {
+            return new int[] { safeTap, safeTap };
         }
+        boolean[] nonSpace = new boolean[cols];
+        int col = 0;
+        for (int i = 0, len = rowText.length(); i < len && col < cols; i++) {
+            char ch1 = rowText.charAt(i);
+            int cp;
+            if (Character.isHighSurrogate(ch1) && i + 1 < len) {
+                cp = Character.toCodePoint(ch1, rowText.charAt(++i));
+            } else {
+                cp = ch1;
+            }
+            int wc = WcWidth.width(cp);
+            if (wc <= 0) {
+                continue;
+            }
+            boolean isWs = (cp <= 0xFFFF) && isHorizontalSpace((char) cp);
+            for (int w = 0; w < wc && col + w < cols; w++) {
+                nonSpace[col + w] = !isWs;
+            }
+            col += wc;
+        }
+        if (!nonSpace[safeTap]) {
+            return new int[] { safeTap, safeTap };
+        }
+        int x1 = safeTap;
+        int x2 = safeTap;
+        while (x1 > 0 && nonSpace[x1 - 1]) {
+            x1--;
+        }
+        while (x2 < cols - 1 && nonSpace[x2 + 1]) {
+            x2++;
+        }
+        return new int[] { x1, x2 };
     }
     
     public void setActionModeCallBacks() {
@@ -122,7 +174,12 @@ public class TextSelectionCursorController implements CursorController {
 
             @Override
             public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                return false;
+                MenuItem pasteItem = menu.findItem(ACTION_PASTE);
+                if (pasteItem != null) {
+                    ClipboardManager clipboard = (ClipboardManager) terminalView.getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                    pasteItem.setEnabled(clipboard != null && clipboard.hasPrimaryClip());
+                }
+                return true;
             }
 
             @Override
@@ -136,10 +193,10 @@ public class TextSelectionCursorController implements CursorController {
                     case ACTION_COPY:
                         String selectedText = getSelectedText();
                         terminalView.mTermSession.onCopyTextToClipboard(selectedText);
-                        terminalView.stopTextSelectionMode();
+                        terminalView.stopTextSelectionMode(true);
                         break;
                     case ACTION_PASTE:
-                        terminalView.stopTextSelectionMode();
+                        terminalView.stopTextSelectionMode(true);
                         terminalView.mTermSession.onPasteTextFromClipboard();
                         break;
                     case ACTION_MORE:
@@ -149,7 +206,7 @@ public class TextSelectionCursorController implements CursorController {
                         mStoredSelectedText = getSelectedText();
                         // The text selection needs to be stopped before showing context menu,
                         // otherwise handles will show above popup
-                        terminalView.stopTextSelectionMode();
+                        terminalView.stopTextSelectionMode(true);
                         terminalView.showContextMenu();
                         break;
                 }
@@ -159,6 +216,12 @@ public class TextSelectionCursorController implements CursorController {
 
             @Override
             public void onDestroyActionMode(ActionMode mode) {
+                if (mActionMode == mode) {
+                    mActionMode = null;
+                }
+                if (!mIsHiding && isActive()) {
+                    terminalView.stopTextSelectionMode(true);
+                }
             }
 
         };
@@ -171,7 +234,7 @@ public class TextSelectionCursorController implements CursorController {
 
             @Override
             public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                return false;
+                return callback.onPrepareActionMode(mode, menu);
             }
 
             @Override
@@ -181,16 +244,15 @@ public class TextSelectionCursorController implements CursorController {
 
             @Override
             public void onDestroyActionMode(ActionMode mode) {
-                // Ignore.
+                callback.onDestroyActionMode(mode);
             }
 
             @Override
             public void onGetContentRect(ActionMode mode, View view, Rect outRect) {
-                int x1 = Math.round(mSelX1 * terminalView.mRenderer.getFontWidth());
-                int x2 = Math.round(mSelX2 * terminalView.mRenderer.getFontWidth());
-                float subRowOffset = terminalView.getSubRowOffsetPixels();
-                int y1 = Math.round((mSelY1 - 1 - terminalView.getTopRow()) * terminalView.mRenderer.getFontLineSpacing() - subRowOffset);
-                int y2 = Math.round((mSelY2 + 1 - terminalView.getTopRow()) * terminalView.mRenderer.getFontLineSpacing() - subRowOffset);
+                int x1 = terminalView.getPointX(mSelX1);
+                int x2 = terminalView.getPointX(mSelX2 + 1);
+                int y1 = terminalView.getPointY(mSelY1);
+                int y2 = terminalView.getPointY(mSelY2 + 1) + mHandleHeight;
 
                 if (x1 > x2) {
                     int tmp = x1;
@@ -198,13 +260,14 @@ public class TextSelectionCursorController implements CursorController {
                     x2 = tmp;
                 }
 
-                int terminalBottom = terminalView.getBottom();
-                int top = y1 + mHandleHeight;
-                int bottom = y2 + mHandleHeight;
-                if (top > terminalBottom) top = terminalBottom;
-                if (bottom > terminalBottom) bottom = terminalBottom;
+                int viewWidth = Math.max(0, terminalView.getWidth());
+                int viewHeight = Math.max(0, terminalView.getHeight());
+                int left = Math.max(0, Math.min(viewWidth, x1));
+                int right = Math.max(left, Math.min(viewWidth, x2));
+                int top = Math.max(0, Math.min(viewHeight, y1));
+                int bottom = Math.max(top, Math.min(viewHeight, y2));
 
-                outRect.set(x1, top, x2, bottom);
+                outRect.set(left, top, right, bottom);
             }
         }, ActionMode.TYPE_FLOATING);
     }
@@ -212,12 +275,10 @@ public class TextSelectionCursorController implements CursorController {
     @Override
     public void updatePosition(TextSelectionHandleView handle, int x, int y) {
         final int scrollRows = terminalView.mEmulator.getActiveRows() - terminalView.mEmulator.mRows;
+        final int maxCol = Math.max(0, terminalView.mEmulator.mColumns - 1);
         if (handle == mStartHandle) {
-            mSelX1 = terminalView.getCursorX(x);
+            mSelX1 = Math.max(0, Math.min(maxCol, terminalView.getCursorX(x)));
             mSelY1 = terminalView.getCursorY(y);
-            if (mSelX1 < 0) {
-                mSelX1 = 0;
-            }
 
             if (mSelY1 < -scrollRows) {
                 mSelY1 = -scrollRows;
@@ -244,7 +305,7 @@ public class TextSelectionCursorController implements CursorController {
                     if (topRow < -scrollRows) {
                         topRow = -scrollRows;
                     }
-                } else if (mSelY1 >= topRow + visRows) {
+                } else if (mSelY1 >= topRow + visRows - 1) {
                     topRow++;
                     if (topRow > maxTopRow) {
                         topRow = maxTopRow;
@@ -257,11 +318,8 @@ public class TextSelectionCursorController implements CursorController {
             mSelX1 = getValidCurX(mSelY1, mSelX1);
 
         } else {
-            mSelX2 = terminalView.getCursorX(x);
+            mSelX2 = Math.max(0, Math.min(maxCol, terminalView.getCursorX(x)));
             mSelY2 = terminalView.getCursorY(y);
-            if (mSelX2 < 0) {
-                mSelX2 = 0;
-            }
 
             if (mSelY2 < -scrollRows) {
                 mSelY2 = -scrollRows;
@@ -286,7 +344,7 @@ public class TextSelectionCursorController implements CursorController {
                     if (topRow < -scrollRows) {
                         topRow = -scrollRows;
                     }
-                } else if (mSelY2 >= topRow + visRows) {
+                } else if (mSelY2 >= topRow + visRows - 1) {
                     topRow++;
                     if (topRow > maxTopRow) {
                         topRow = maxTopRow;
@@ -303,34 +361,48 @@ public class TextSelectionCursorController implements CursorController {
     }
 
     private int getValidCurX(int cy, int cx) {
-        String line = terminalView.mEmulator.getSelectedText(0, cy, cx, cy);
-        if (!TextUtils.isEmpty(line)) {
-            int col = 0;
-            for (int i = 0, len = line.length(); i < len; i++) {
-                char ch1 = line.charAt(i);
-                if (ch1 == 0) {
-                    break;
-                }
+        int cols = Math.max(1, terminalView.mEmulator.mColumns);
+        int clamped = Math.max(0, Math.min(cols - 1, cx));
+        String line = terminalView.mEmulator.getSelectedText(0, cy, clamped, cy, false, false);
+        return computeValidCursorColumn(line, clamped, cols);
+    }
 
-                int wc;
-                if (Character.isHighSurrogate(ch1) && i + 1 < len) {
-                    char ch2 = line.charAt(++i);
-                    wc = WcWidth.width(Character.toCodePoint(ch1, ch2));
-                } else {
-                    wc = WcWidth.width(ch1);
-                }
-
-                final int cend = col + wc;
-                if (cx > col && cx < cend) {
-                    return cend;
-                }
-                if (cend == col) {
-                    return col;
-                }
-                col = cend;
-            }
+    /**
+     * Snaps a cursor column past the trailing half of a wide (2-column) character while safely
+     * skipping zero-width combining marks and emoji variation selectors (e.g. U+FE0F).
+     */
+    public static int computeValidCursorColumn(String line, int cx, int columns) {
+        int maxCol = Math.max(0, columns - 1);
+        int clamped = Math.max(0, Math.min(maxCol, cx));
+        if (line == null || line.isEmpty()) {
+            return clamped;
         }
-        return cx;
+        int col = 0;
+        for (int i = 0, len = line.length(); i < len; i++) {
+            char ch1 = line.charAt(i);
+            if (ch1 == 0) {
+                break;
+            }
+
+            int wc;
+            if (Character.isHighSurrogate(ch1) && i + 1 < len) {
+                char ch2 = line.charAt(++i);
+                wc = WcWidth.width(Character.toCodePoint(ch1, ch2));
+            } else {
+                wc = WcWidth.width(ch1);
+            }
+
+            if (wc <= 0) {
+                continue;
+            }
+
+            final int cend = col + wc;
+            if (clamped > col && clamped < cend) {
+                return Math.min(maxCol, cend);
+            }
+            col = cend;
+        }
+        return clamped;
     }
 
     public void decrementYTextSelectionCursors(int decrement) {
