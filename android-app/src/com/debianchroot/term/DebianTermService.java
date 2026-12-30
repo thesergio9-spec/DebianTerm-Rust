@@ -72,6 +72,7 @@ public final class DebianTermService extends Service {
     private final Map<TerminalSession, String> mSessionNames = new HashMap<>();
     private final Map<TerminalSession, SessionKind> mSessionKinds = new HashMap<>();
     private final Map<TerminalSession, Boolean> mSessionIsRoot = new HashMap<>();
+    private final Map<TerminalSession, String> mSessionSpaceKeys = new HashMap<>();
     private PowerManager.WakeLock mWakeLock;
     private WifiManager.WifiLock mWifiLock;
     private boolean mClientVisible = false;
@@ -219,6 +220,7 @@ public final class DebianTermService extends Service {
         mSessionNames.clear();
         mSessionKinds.clear();
         mSessionIsRoot.clear();
+        mSessionSpaceKeys.clear();
         mIsForeground = false;
         super.onDestroy();
     }
@@ -266,6 +268,32 @@ public final class DebianTermService extends Service {
         return null;
     }
 
+    public String getSessionSpaceKey(TerminalSession session) {
+        return session != null ? mSessionSpaceKeys.get(session) : null;
+    }
+
+    public TerminalSession findRunningSessionForSpace(String spaceKey) {
+        if (spaceKey == null || spaceKey.isEmpty()) return null;
+        for (int i = mSessions.size() - 1; i >= 0; i--) {
+            TerminalSession s = mSessions.get(i);
+            if (spaceKey.equals(mSessionSpaceKeys.get(s)) && s.isRunning()) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    public List<TerminalSession> findRunningSessionsForSpace(String spaceKey) {
+        List<TerminalSession> out = new ArrayList<>();
+        if (spaceKey == null || spaceKey.isEmpty()) return out;
+        for (TerminalSession s : mSessions) {
+            if (spaceKey.equals(mSessionSpaceKeys.get(s)) && s.isRunning()) {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
     public SessionKind getSessionKind(TerminalSession session) {
         return session != null ? mSessionKinds.get(session) : null;
     }
@@ -291,6 +319,7 @@ public final class DebianTermService extends Service {
                 mSessionNames.remove(s);
                 mSessionKinds.remove(s);
                 mSessionIsRoot.remove(s);
+                mSessionSpaceKeys.remove(s);
                 removed++;
             }
         }
@@ -310,6 +339,7 @@ public final class DebianTermService extends Service {
                 mSessionNames.remove(s);
                 mSessionKinds.remove(s);
                 mSessionIsRoot.remove(s);
+                mSessionSpaceKeys.remove(s);
                 removed++;
             }
         }
@@ -342,7 +372,8 @@ public final class DebianTermService extends Service {
 
     public TerminalSession createDebianSession(String chrootPath, String scriptPath, TerminalSessionClient client) {
         String rootLabel = DebianUpgradeManager.shortDisplayName(ChrootManager.getCachedDebianPrettyName()) + " (Root) #";
-        return createDebianSessionWithLabel(chrootPath, scriptPath, rootLabel, client);
+        String sKey = SpaceBindMount.spaceKey(true, RootContainerManager.DEFAULT_LEGACY_ID);
+        return createDebianSessionWithLabel(chrootPath, scriptPath, rootLabel, sKey, client);
     }
 
     public TerminalSession createRootContainerSession(
@@ -365,13 +396,14 @@ public final class DebianTermService extends Service {
             spec.rootfsPath, "/dev/chroot_sessions/dt_" + spec.id, settings.getSpaceAutostartServices(sKey));
         String tag = spec.isImageContainer() ? "IMG" : "Root";
         String label = spec.name + " (" + tag + ") #";
-        return createDebianSessionWithLabel(spec.rootfsPath, spec.entryScriptPath, label, client);
+        return createDebianSessionWithLabel(spec.rootfsPath, spec.entryScriptPath, label, sKey, client);
     }
 
     private TerminalSession createDebianSessionWithLabel(
         String chrootPath,
         String scriptPath,
         String labelPrefix,
+        String spaceKey,
         TerminalSessionClient client
     ) {
         String suBin = ChrootManager.resolveWorkingSuPath();
@@ -397,10 +429,10 @@ public final class DebianTermService extends Service {
             "elif [ -x " + qChroot + "/bin/bash ] || [ -x " + qChroot + "/usr/bin/bash ]; then " +
             "  echo " + ChrootManager.shellQuote(missingScriptMsg) + "; " +
             "  exec chroot " + qChroot + " /bin/bash -l; " +
-            "elif [ -x " + qChroot + "/bin/ash ]; then " +
+            "elif [ -x " + qChroot + "/bin/ash ] || [ -L " + qChroot + "/bin/ash ]; then " +
             "  echo " + ChrootManager.shellQuote(missingScriptMsg) + "; " +
             "  exec chroot " + qChroot + " /bin/ash -l; " +
-            "elif [ -x " + qChroot + "/bin/sh ]; then " +
+            "elif [ -x " + qChroot + "/bin/sh ] || [ -L " + qChroot + "/bin/sh ]; then " +
             "  echo " + ChrootManager.shellQuote(missingScriptMsg) + "; " +
             "  exec chroot " + qChroot + " /bin/sh -l; " +
             "else " +
@@ -409,9 +441,12 @@ public final class DebianTermService extends Service {
             "fi";
 
         String shCmd = ChrootManager.buildSuShellCommand(suBin, true, rootCmd);
-        return markRoot(
-            createRawSession("/system/bin/sh", shCmd, allocateSessionName(labelPrefix), SessionKind.DEBIAN_ROOT, client),
-            true
+        return markSpaceKey(
+            markRoot(
+                createRawSession("/system/bin/sh", shCmd, allocateSessionName(labelPrefix), SessionKind.DEBIAN_ROOT, client),
+                true
+            ),
+            spaceKey
         );
     }
 
@@ -457,8 +492,12 @@ public final class DebianTermService extends Service {
                 + "; exec /system/bin/sh";
             return createRawSession("/system/bin/sh", errCmd, allocateSessionName(prootLabel), SessionKind.DEBIAN_PROOT, client);
         }
+        String spaceKey = SpaceBindMount.spaceKey(false, eff.isDefaultLegacy ? ProotSpaceManager.DEFAULT_LEGACY_ID : eff.id);
         String shCmd = "exec " + ChrootManager.shellQuote(script.getAbsolutePath());
-        return createRawSession("/system/bin/sh", shCmd, allocateSessionName(prootLabel), SessionKind.DEBIAN_PROOT, client);
+        return markSpaceKey(
+            createRawSession("/system/bin/sh", shCmd, allocateSessionName(prootLabel), SessionKind.DEBIAN_PROOT, client),
+            spaceKey
+        );
     }
 
     public TerminalSession createDebianCommandSession(
@@ -800,6 +839,7 @@ public final class DebianTermService extends Service {
         mSessionNames.remove(session);
         mSessionKinds.remove(session);
         mSessionIsRoot.remove(session);
+        mSessionSpaceKeys.remove(session);
         refreshForegroundState();
         if (wasRoot || kind == SessionKind.DEBIAN_ROOT) {
             ChrootManager.invalidateStatusCache();
@@ -815,6 +855,13 @@ public final class DebianTermService extends Service {
 
     private TerminalSession markRoot(TerminalSession session, boolean isRootMode) {
         mSessionIsRoot.put(session, isRootMode);
+        return session;
+    }
+
+    private TerminalSession markSpaceKey(TerminalSession session, String spaceKey) {
+        if (session != null && spaceKey != null && !spaceKey.isEmpty()) {
+            mSessionSpaceKeys.put(session, spaceKey);
+        }
         return session;
     }
 
@@ -886,6 +933,7 @@ public final class DebianTermService extends Service {
         mSessionNames.clear();
         mSessionKinds.clear();
         mSessionIsRoot.clear();
+        mSessionSpaceKeys.clear();
         if (hadX11) stopDesktopProcessesAsync(x11Root, true);
         if (hadVnc) stopDesktopProcessesAsync(vncRoot, false);
         releaseWakeLock();

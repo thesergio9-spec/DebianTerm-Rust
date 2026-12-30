@@ -498,6 +498,25 @@ public final class RootContainerManager {
             "    grep -Fq \" $1 \" /proc/mounts 2>/dev/null\n" +
             "}\n" +
             "\n" +
+            "make_private_mount() {\n" +
+            "    [ -n \"$1\" ] || return 0\n" +
+            "    mount -o private none \"$1\" >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate \"$1\" >/dev/null 2>&1 || /data/adb/ksu/bin/busybox mount --make-rprivate \"$1\" >/dev/null 2>&1 || /data/adb/ap/bin/busybox mount --make-rprivate \"$1\" >/dev/null 2>&1 || mount --make-rprivate \"$1\" >/dev/null 2>&1 || true\n" +
+            "}\n" +
+            "\n" +
+            "safe_umount_target() {\n" +
+            "    _ut=\"$1\"\n" +
+            "    [ -n \"$_ut\" ] || return 0\n" +
+            "    make_private_mount \"$_ut\"\n" +
+            "    _try=0\n" +
+            "    while [ \"$_try\" -lt 4 ] && grep -Fq \" $_ut \" /proc/mounts 2>/dev/null; do\n" +
+            "        if ! umount \"$_ut\" 2>/dev/null; then\n" +
+            "            umount -l \"$_ut\" 2>/dev/null || true\n" +
+            "            break\n" +
+            "        fi\n" +
+            "        _try=$((_try + 1))\n" +
+            "    done\n" +
+            "}\n" +
+            "\n" +
             "find_loop_for_image() {\n" +
             "    [ -z \"$IMAGE_PATH\" ] && return 1\n" +
             "    _ld=$(losetup -j \"$IMAGE_PATH\" 2>/dev/null | awk -F: 'NR==1{print $1}')\n" +
@@ -532,10 +551,15 @@ public final class RootContainerManager {
             "        fi\n" +
             "    fi\n" +
             "    if [ -n \"$_dev\" ]; then\n" +
-            "        run_mount -t ext4 -o rw,noatime \"$_dev\" \"$CHROOT\" 2>/dev/null && return 0\n" +
-            "        run_mount -o rw \"$_dev\" \"$CHROOT\" 2>/dev/null && return 0\n" +
+            "        if run_mount -t ext4 -o rw,noatime \"$_dev\" \"$CHROOT\" 2>/dev/null || run_mount -o rw \"$_dev\" \"$CHROOT\" 2>/dev/null; then\n" +
+            "            make_private_mount \"$CHROOT\"\n" +
+            "            return 0\n" +
+            "        fi\n" +
             "    fi\n" +
-            "    run_mount -t ext4 -o loop,rw,noatime \"$IMAGE_PATH\" \"$CHROOT\" 2>/dev/null && return 0\n" +
+            "    if run_mount -t ext4 -o loop,rw,noatime \"$IMAGE_PATH\" \"$CHROOT\" 2>/dev/null; then\n" +
+            "        make_private_mount \"$CHROOT\"\n" +
+            "        return 0\n" +
+            "    fi\n" +
             "    echo \"" + AppI18n.tr(
                 "Error: no se pudo montar la imagen ext4 $IMAGE_PATH en $CHROOT",
                 "Error: could not mount ext4 image $IMAGE_PATH at $CHROOT"
@@ -547,10 +571,26 @@ public final class RootContainerManager {
             "    [ \"$IS_IMAGE\" -eq 1 ] || return 0\n" +
             "    if is_mounted \"$CHROOT\"; then\n" +
             "        sync 2>/dev/null || true\n" +
-            "        umount \"$CHROOT\" 2>/dev/null || umount -l \"$CHROOT\" 2>/dev/null || true\n" +
+            "        _u=0\n" +
+            "        while [ \"$_u\" -lt 4 ] && is_mounted \"$CHROOT\"; do\n" +
+            "            umount \"$CHROOT\" 2>/dev/null && break\n" +
+            "            _u=$((_u + 1))\n" +
+            "            sleep 0.1 2>/dev/null || sleep 1\n" +
+            "        done\n" +
+            "        if is_mounted \"$CHROOT\"; then\n" +
+            "            umount -l \"$CHROOT\" 2>/dev/null || true\n" +
+            "        fi\n" +
             "    fi\n" +
-            "    for _ld in $(losetup -j \"$IMAGE_PATH\" 2>/dev/null | awk -F: '{print $1}') $(losetup -a 2>/dev/null | grep -F \"$IMAGE_PATH\" | awk -F: '{print $1}'); do\n" +
-            "        [ -n \"$_ld\" ] && losetup -d \"$_ld\" 2>/dev/null || true\n" +
+            "    _d=0\n" +
+            "    while [ \"$_d\" -lt 5 ]; do\n" +
+            "        _lds=$(losetup -j \"$IMAGE_PATH\" 2>/dev/null | awk -F: '{print $1}')\n" +
+            "        [ -z \"$_lds\" ] && _lds=$(losetup -a 2>/dev/null | grep -F \"$IMAGE_PATH\" | awk -F: '{print $1}')\n" +
+            "        [ -z \"$_lds\" ] && break\n" +
+            "        for _ld in $_lds; do\n" +
+            "            [ -n \"$_ld\" ] && losetup -d \"$_ld\" 2>/dev/null || true\n" +
+            "        done\n" +
+            "        _d=$((_d + 1))\n" +
+            "        sleep 0.15 2>/dev/null || sleep 1\n" +
             "    done\n" +
             "}\n" +
             "\n" +
@@ -586,6 +626,7 @@ public final class RootContainerManager {
             "    esac\n") +
             "    mkdir -p \"$CHROOT/dev\" \"$CHROOT/dev/pts\" \"$CHROOT/proc\" \"$CHROOT/sys\" \"$CHROOT/tmp\" \"$CHROOT/dev/shm\" \"$CHROOT/sdcard\" \"$CHROOT/external_sd\" 2>/dev/null || true\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/dev \"*) ;; *) run_mount -o bind /dev \"$CHROOT/dev\" >/dev/null 2>&1 || true ;; esac\n" +
+            "    make_private_mount \"$CHROOT/dev\"\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/dev/pts \"*) ;; *) run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true ;; esac\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/proc \"*) ;; *) run_mount -t proc proc \"$CHROOT/proc\" >/dev/null 2>&1 || true ;; esac\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/sys \"*) ;; *) run_mount -t sysfs sysfs \"$CHROOT/sys\" >/dev/null 2>&1 || true ;; esac\n" +
@@ -604,6 +645,7 @@ public final class RootContainerManager {
             "            fi\n" +
             "            if [ -n \"$_dt_sd\" ]; then\n" +
             "                run_mount -o bind \"$_dt_sd\" \"$CHROOT/sdcard\" >/dev/null 2>&1 || true\n" +
+            "                make_private_mount \"$CHROOT/sdcard\"\n" +
             "            fi\n" +
             "            ;;\n" +
             "    esac\n" +
@@ -616,6 +658,7 @@ public final class RootContainerManager {
             "            done\n" +
             "            if [ -n \"$_ext_sd\" ]; then\n" +
             "                run_mount -o bind \"$_ext_sd\" \"$CHROOT/external_sd\" >/dev/null 2>&1 || true\n" +
+            "                make_private_mount \"$CHROOT/external_sd\"\n" +
             "            fi\n" +
             "            ;;\n" +
             "    esac\n" +
@@ -631,12 +674,15 @@ public final class RootContainerManager {
             "        cleanup_orphans\n" +
             "    fi\n" +
             "    _dt_um=$(cat /proc/mounts 2>/dev/null || true)\n" +
+            "    make_private_mount \"$CHROOT/dev\"\n" +
+            "    make_private_mount \"$CHROOT/sdcard\"\n" +
+            "    make_private_mount \"$CHROOT/external_sd\"\n" +
             customUmountSnippet +
             "    for _sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n" +
             "        _tgt=\"$CHROOT/$_sub\"\n" +
             "        case \"$_dt_um\" in\n" +
             "            *\" $_tgt \"*)\n" +
-            "                umount \"$_tgt\" 2>/dev/null || umount -l \"$_tgt\" 2>/dev/null || true\n" +
+            "                safe_umount_target \"$_tgt\"\n" +
             "                ;;\n" +
             "        esac\n" +
             "    done\n" +
@@ -655,11 +701,14 @@ public final class RootContainerManager {
             "            if [ \"${DEBIANTERM_KEEP_MOUNTED:-0}\" != '1' ]; then\n" +
             "                case \"$_dt_ex\" in\n" +
             "                    *'SHOULD_UMOUNT=1'*)\n" +
+            "                        make_private_mount \"$CHROOT/dev\"\n" +
+            "                        make_private_mount \"$CHROOT/sdcard\"\n" +
+            "                        make_private_mount \"$CHROOT/external_sd\"\n" +
             "                        printf '%s\\n' \"$_dt_ex\" | while IFS= read -r _dt_l; do\n" +
             "                            case \"$_dt_l\" in\n" +
             "                                UMOUNT=*)\n" +
             "                                    _dt_t=${_dt_l#UMOUNT=}\n" +
-            "                                    umount \"$_dt_t\" 2>/dev/null || umount -l \"$_dt_t\" 2>/dev/null || true\n" +
+            "                                    safe_umount_target \"$_dt_t\"\n" +
             "                                    ;;\n" +
             "                            esac\n" +
             "                        done\n" +
@@ -703,19 +752,34 @@ public final class RootContainerManager {
             "    _mode=\"$1\"\n" +
             "    _cmd=\"$2\"\n" +
             "    _gsh='/bin/bash'\n" +
-            "    if [ ! -x \"$CHROOT/bin/bash\" ] && [ ! -x \"$CHROOT/usr/bin/bash\" ]; then\n" +
-            "        if [ -x \"$CHROOT/bin/ash\" ]; then _gsh='/bin/ash'; else _gsh='/bin/sh'; fi\n" +
+            "    if [ ! -x \"$CHROOT/bin/bash\" ] && [ ! -x \"$CHROOT/usr/bin/bash\" ] && [ ! -L \"$CHROOT/bin/bash\" ]; then\n" +
+            "        if [ -x \"$CHROOT/bin/ash\" ] || [ -L \"$CHROOT/bin/ash\" ]; then _gsh='/bin/ash'; else _gsh='/bin/sh'; fi\n" +
             "    fi\n" +
             "    if can_use_unshare; then\n" +
             "        unshare -m -u -i -p -f /system/bin/sh -c '\n" +
             "            _ch=\"$1\"; _host=\"$2\"; _m=\"$3\"; _c=\"$4\"; _term=\"$5\"; _sid=\"$6\"; _sh=\"$7\"\n" +
-            "            mount -o rprivate none / >/dev/null 2>&1 || mount --make-rprivate / >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate / >/dev/null 2>&1 || true\n" +
+            "            /data/adb/magisk/busybox mount --make-rprivate / >/dev/null 2>&1 || /data/adb/ksu/bin/busybox mount --make-rprivate / >/dev/null 2>&1 || /data/adb/ap/bin/busybox mount --make-rprivate / >/dev/null 2>&1 || mount --make-rprivate / >/dev/null 2>&1 || mount -o rprivate none / >/dev/null 2>&1 || true\n" +
+            "            mount -o private none /data >/dev/null 2>&1 || true\n" +
+            "            # Detach sibling container mounts from this private mount namespace so stopping another .img space can immediately detach its loop device\n" +
+            "            _oms=\"\"\n" +
+            "            while read -r _d _mp _r; do\n" +
+            "                case \"$_mp\" in\n" +
+            "                    /data/local/debian-containers/*)\n" +
+            "                        case \"$_mp\" in \"$_ch\"|\"$_ch\"/*) ;; *) _oms=\"$_mp $_oms\" ;; esac\n" +
+            "                        ;;\n" +
+            "                esac\n" +
+            "            done < /proc/mounts\n" +
+            "            for _om in $_oms; do\n" +
+            "                mount -o private none \"$_om\" >/dev/null 2>&1 || true\n" +
+            "                umount \"$_om\" >/dev/null 2>&1 || umount -l \"$_om\" >/dev/null 2>&1 || true\n" +
+            "            done\n" +
+            "            mount -o private none \"$_ch/proc\" >/dev/null 2>&1 || true\n" +
             "            hostname \"$_host\" >/dev/null 2>&1 || true\n" +
             "            umount -l \"$_ch/proc\" >/dev/null 2>&1 || true\n" +
             "            mount -t proc proc \"$_ch/proc\" >/dev/null 2>&1 || true\n" +
             "            if [ \"$_m\" = \"exec\" ]; then\n" +
             "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" \"$_sh\" -lc \"$_c\"\n" +
-            "            elif [ -t 0 ] && [ -x \"$_ch/usr/bin/setsid\" ]; then\n" +
+            "            elif [ -t 0 ] && [ -x \"$_ch/usr/bin/setsid\" ] && [ ! -L \"$_ch/usr/bin/setsid\" ]; then\n" +
             "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /usr/bin/setsid -w -c \"$_sh\" -lc \"cd /root 2>/dev/null || true; exec $_sh -l\"\n" +
             "            else\n" +
             "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" \"$_sh\" -lc \"cd /root 2>/dev/null || true; exec $_sh -l\"\n" +
@@ -727,10 +791,10 @@ public final class RootContainerManager {
             "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
             "            chroot \"$CHROOT\" \"$_gsh\" -lc \"$_cmd\"\n" +
-            "    elif [ -t 0 ] && ( [ -x \"$CHROOT/usr/bin/setsid\" ] || command -v setsid >/dev/null 2>&1 ); then\n" +
+            "    elif [ -t 0 ] && [ -x \"$CHROOT/usr/bin/setsid\" ] && [ ! -L \"$CHROOT/usr/bin/setsid\" ]; then\n" +
             "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
-            "            chroot \"$CHROOT\" setsid -w -c \"$_gsh\" -l\n" +
+            "            chroot \"$CHROOT\" /usr/bin/setsid -w -c \"$_gsh\" -l\n" +
             "    else\n" +
             "        env -i HOME=/root USER=root LOGNAME=root TERM=\"${TERM:-xterm-256color}\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$CONTAINER_HOST\" DEBIANTERM_SESSION_ID=\"$SESSION_ID\" \\\n" +
             "            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\\n" +
@@ -895,7 +959,7 @@ public final class RootContainerManager {
             sb.append("_D=").append(qSess).append('\n');
             sb.append("_IS_IMG=").append(s.isImageContainer() ? "1" : "0").append('\n');
             sb.append("_EX=0; _MNT=0\n");
-            sb.append("if ( [ -x \"$_C/bin/bash\" ] || [ -x \"$_C/usr/bin/bash\" ] || [ -x \"$_C/bin/ash\" ] || [ -x \"$_C/bin/sh\" ] ) && ( [ -f \"$_C/etc/debian_version\" ] || [ -f \"$_C/etc/os-release\" ] || [ -f \"$_C/etc/alpine-release\" ] || [ -f \"$_C/etc/arch-release\" ] ); then _EX=1; fi\n");
+            sb.append("if ( [ -x \"$_C/bin/bash\" ] || [ -x \"$_C/usr/bin/bash\" ] || [ -x \"$_C/bin/ash\" ] || [ -x \"$_C/bin/sh\" ] || [ -x \"$_C/bin/busybox\" ] || [ -L \"$_C/bin/sh\" ] ) && ( [ -f \"$_C/etc/debian_version\" ] || [ -f \"$_C/etc/os-release\" ] || [ -f \"$_C/usr/lib/os-release\" ] || [ -f \"$_C/etc/alpine-release\" ] || [ -f \"$_C/etc/arch-release\" ] ); then _EX=1; fi\n");
             sb.append("if [ \"$_IS_IMG\" -eq 1 ] && [ -f \"$_I\" ]; then\n");
             sb.append("  _EX=1\n");
             sb.append("  if grep -qs \" $_C \" /proc/mounts /proc/1/mountinfo 2>/dev/null; then _MNT=1; fi\n");
@@ -1054,26 +1118,56 @@ public final class RootContainerManager {
         sb.append("CH=").append(qChroot).append('\n');
         sb.append("CHROOT=\"$CH\"\n");
         sb.append("SESSION_DIR=").append(ChrootManager.shellQuote(sessionDir)).append('\n');
+        sb.append("_dt_priv() {\n");
+        sb.append("  [ -n \"$1\" ] || return 0\n");
+        sb.append("  mount -o private none \"$1\" >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate \"$1\" >/dev/null 2>&1 || mount --make-rprivate \"$1\" >/dev/null 2>&1 || true\n");
+        sb.append("}\n");
+        sb.append("_dt_um() {\n");
+        sb.append("  _t=\"$1\"; [ -n \"$_t\" ] || return 0\n");
+        sb.append("  _dt_priv \"$_t\"\n");
+        sb.append("  _try=0\n");
+        sb.append("  while [ \"$_try\" -lt 4 ] && grep -Fq \" $_t \" /proc/mounts 2>/dev/null; do\n");
+        sb.append("    if ! umount \"$_t\" 2>/dev/null; then umount -l \"$_t\" 2>/dev/null || true; break; fi\n");
+        sb.append("    _try=$((_try + 1))\n");
+        sb.append("  done\n");
+        sb.append("}\n");
+        if (spec.isImageContainer()) {
+            String qImg = ChrootManager.shellQuote(spec.imagePath);
+            sb.append("IMG=").append(qImg).append('\n');
+            sb.append("_dt_um_img() {\n");
+            sb.append("  if grep -Fq \" $CH \" /proc/mounts 2>/dev/null; then\n");
+            sb.append("    sync 2>/dev/null || true\n");
+            sb.append("    _u=0\n");
+            sb.append("    while [ \"$_u\" -lt 4 ] && grep -Fq \" $CH \" /proc/mounts 2>/dev/null; do\n");
+            sb.append("      umount \"$CH\" 2>/dev/null && break\n");
+            sb.append("      _u=$((_u + 1))\n");
+            sb.append("      sleep 0.1 2>/dev/null || sleep 1\n");
+            sb.append("    done\n");
+            sb.append("    grep -Fq \" $CH \" /proc/mounts 2>/dev/null && { umount -l \"$CH\" 2>/dev/null || true; }\n");
+            sb.append("  fi\n");
+            sb.append("  _d=0\n");
+            sb.append("  while [ \"$_d\" -lt 5 ]; do\n");
+            sb.append("    _lds=$(losetup -j \"$IMG\" 2>/dev/null | awk -F: '{print $1}')\n");
+            sb.append("    [ -z \"$_lds\" ] && _lds=$(losetup -a 2>/dev/null | grep -F \"$IMG\" | awk -F: '{print $1}')\n");
+            sb.append("    [ -z \"$_lds\" ] && break\n");
+            sb.append("    for _ld in $_lds; do [ -n \"$_ld\" ] && losetup -d \"$_ld\" 2>/dev/null || true; done\n");
+            sb.append("    _d=$((_d + 1))\n");
+            sb.append("    sleep 0.15 2>/dev/null || sleep 1\n");
+            sb.append("  done\n");
+            sb.append("}\n");
+        }
         if (!rt.isEmpty()) {
             sb.append("if [ -x ").append(ChrootManager.shellQuote(rt)).append(" ]; then\n");
-            sb.append("  for _f in \"$SESSION_DIR\"/*; do [ -f \"$_f\" ] && rm -f \"$_f\" 2>/dev/null || true; done\n");
-            sb.append("  rmdir \"$SESSION_DIR\" 2>/dev/null || true\n");
             sb.append("  _ex=$(").append(ChrootManager.shellQuote(rt))
                 .append(" session-exit --chroot \"$CH\" --session-dir \"$SESSION_DIR\" --kill-all 2>/dev/null) && {\n");
+            sb.append("    _dt_priv \"$CH/dev\"; _dt_priv \"$CH/sdcard\"; _dt_priv \"$CH/external_sd\"\n");
             sb.append("    printf '%s\\n' \"$_ex\" | while IFS= read -r _l; do\n");
-            sb.append("      case \"$_l\" in UMOUNT=*) _t=${_l#UMOUNT=}; umount \"$_t\" 2>/dev/null || umount -l \"$_t\" 2>/dev/null || true ;; esac\n");
+            sb.append("      case \"$_l\" in UMOUNT=*) _dt_um \"${_l#UMOUNT=}\" ;; esac\n");
             sb.append("    done\n");
             if (spec.isImageContainer()) {
-                String qImg = ChrootManager.shellQuote(spec.imagePath);
-                sb.append("    IMG=").append(qImg).append('\n');
-                sb.append("    if grep -Fq \" $CH \" /proc/mounts 2>/dev/null; then\n");
-                sb.append("      sync 2>/dev/null || true\n");
-                sb.append("      umount \"$CH\" 2>/dev/null || umount -l \"$CH\" 2>/dev/null || true\n");
-                sb.append("    fi\n");
-                sb.append("    for _ld in $(losetup -j \"$IMG\" 2>/dev/null | awk -F: '{print $1}') $(losetup -a 2>/dev/null | grep -F \"$IMG\" | awk -F: '{print $1}'); do\n");
-                sb.append("      [ -n \"$_ld\" ] && losetup -d \"$_ld\" 2>/dev/null || true\n");
-                sb.append("    done\n");
+                sb.append("    _dt_um_img\n");
             }
+            sb.append("    rmdir \"$SESSION_DIR\" 2>/dev/null || true\n");
             sb.append("    echo ").append(ChrootManager.shellQuote(AppI18n.tr("Contenedor desmontado.", "Container unmounted."))).append('\n');
             sb.append("    exit 0\n");
             sb.append("  }\n");
@@ -1087,22 +1181,12 @@ public final class RootContainerManager {
         sb.append("if [ -x \"$SC\" ]; then \"$SC\" umount 2>/dev/null || true; fi\n");
         sb.append("clear_session_files\n");
         sb.append("stop_all_chroot_procs\n");
+        sb.append("_dt_priv \"$CH/dev\"; _dt_priv \"$CH/sdcard\"; _dt_priv \"$CH/external_sd\"\n");
         sb.append("for _sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n");
-        sb.append("  _t=\"$CH/$_sub\"\n");
-        sb.append("  if grep -Fq \" $_t \" /proc/mounts 2>/dev/null; then\n");
-        sb.append("    umount \"$_t\" 2>/dev/null || umount -l \"$_t\" 2>/dev/null || true\n");
-        sb.append("  fi\n");
+        sb.append("  _dt_um \"$CH/$_sub\"\n");
         sb.append("done\n");
         if (spec.isImageContainer()) {
-            String qImg = ChrootManager.shellQuote(spec.imagePath);
-            sb.append("IMG=").append(qImg).append('\n');
-            sb.append("if grep -Fq \" $CH \" /proc/mounts 2>/dev/null; then\n");
-            sb.append("  sync 2>/dev/null || true\n");
-            sb.append("  umount \"$CH\" 2>/dev/null || umount -l \"$CH\" 2>/dev/null || true\n");
-            sb.append("fi\n");
-            sb.append("for _ld in $(losetup -j \"$IMG\" 2>/dev/null | awk -F: '{print $1}') $(losetup -a 2>/dev/null | grep -F \"$IMG\" | awk -F: '{print $1}'); do\n");
-            sb.append("  [ -n \"$_ld\" ] && losetup -d \"$_ld\" 2>/dev/null || true\n");
-            sb.append("done\n");
+            sb.append("_dt_um_img\n");
         }
         sb.append("echo ").append(ChrootManager.shellQuote(AppI18n.tr("Contenedor desmontado.", "Container unmounted."))).append('\n');
         return sb.toString();

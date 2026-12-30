@@ -2346,7 +2346,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     private void enterOrResumeRootDebianSession() {
         if (mService == null) return;
         mSettings.setInstallMode(TerminalSettings.MODE_ROOT);
-        TerminalSession existing = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT);
+        RootContainerManager.ContainerSpec active = mSettings.getActiveRootContainer();
+        String spaceKey = SpaceBindMount.spaceKey(
+            true,
+            (active == null || active.isDefaultLegacy) ? RootContainerManager.DEFAULT_LEGACY_ID : active.id
+        );
+        TerminalSession existing = mService.findRunningSessionForSpace(spaceKey);
         if (existing != null) {
             showTerminalView();
             switchToSession(existing);
@@ -2361,7 +2366,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
     private void enterOrResumeProotDebianSession() {
         if (mService == null) return;
         mSettings.setInstallMode(TerminalSettings.MODE_PROOT);
-        TerminalSession existing = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT);
+        ProotSpaceManager.ProotSpaceSpec active = mSettings.getActiveProotSpace();
+        String spaceKey = SpaceBindMount.spaceKey(
+            false,
+            (active == null || active.isDefaultLegacy) ? ProotSpaceManager.DEFAULT_LEGACY_ID : active.id
+        );
+        TerminalSession existing = mService.findRunningSessionForSpace(spaceKey);
         if (existing != null) {
             showTerminalView();
             switchToSession(existing);
@@ -3607,9 +3617,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                     ? st.memoryRssKb
                     : (spec.isDefaultLegacy && r.rootStatus != null ? r.rootStatus.memoryRssKb : 0L);
 
+                final String rootSpaceKey = SpaceBindMount.spaceKey(
+                    true,
+                    spec.isDefaultLegacy ? RootContainerManager.DEFAULT_LEGACY_ID : spec.id
+                );
                 boolean hasActiveSession = installed && !guiMode && mService != null
-                    && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT) != null
-                    && spec.id.equals(mSettings.getActiveRootContainerId());
+                    && mService.findRunningSessionForSpace(rootSpaceKey) != null;
                 boolean isRunning = installed && ((st != null && st.rootfsMounted) || mounts > 0 || procCnt > 0 || hasActiveSession);
 
                 String subtitle;
@@ -3678,11 +3691,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Runnable openSpaceAction = () -> {
                     if (guiMode) {
                         launchGraphicalSpace(spec, null);
-                    } else if (finalHasActiveSession) {
-                        TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT);
+                    } else if (mService != null) {
+                        TerminalSession running = mService.findRunningSessionForSpace(rootSpaceKey);
                         if (running != null) {
+                            mSettings.setInstallMode(TerminalSettings.MODE_ROOT);
+                            mSettings.setActiveRootContainerId(spec.id);
                             switchToSession(running);
                             showTerminalView();
+                            refreshDrawerSessions();
+                            updatePathButtonsForMode();
                         } else {
                             openNewRootContainerSession(spec);
                         }
@@ -3713,10 +3730,13 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
                 Runnable doStopSpace = () -> {
                     Toast.makeText(this, trf("Deteniendo '%s'...", "Stopping '%s'...", spec.name), Toast.LENGTH_SHORT).show();
-                    if (finalHasActiveSession && mService != null) {
-                        TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_ROOT);
-                        if (running != null) {
+                    if (mService != null) {
+                        List<TerminalSession> spaceSessions = mService.findRunningSessionsForSpace(rootSpaceKey);
+                        for (TerminalSession running : spaceSessions) {
                             closeSession(running, false);
+                        }
+                        if (!spaceSessions.isEmpty()) {
+                            updateDashboardResumeBar();
                         }
                     }
                     mBgExecutor.execute(() -> {
@@ -3823,9 +3843,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 : pspec.getReleaseDisplay();
             String engineBadge = "PRoot · " + releaseShort;
 
+            final String prootSpaceKey = SpaceBindMount.spaceKey(
+                false,
+                pspec.isDefaultLegacy ? ProotSpaceManager.DEFAULT_LEGACY_ID : pspec.id
+            );
             boolean hasActiveSession = installed && !guiMode && mService != null
-                && mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT) != null
-                && pspec.id.equals(mSettings.getActiveProotSpaceId());
+                && mService.findRunningSessionForSpace(prootSpaceKey) != null;
             String dotHex = !installed ? "#484F58" : (hasActiveSession ? "#3FB950" : "#6E7681");
 
             String subtitle;
@@ -3861,9 +3884,12 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             };
             Runnable prootStopAction = () -> {
                 if (mService != null) {
-                    TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT);
-                    if (running != null) {
+                    List<TerminalSession> runningList = mService.findRunningSessionsForSpace(prootSpaceKey);
+                    for (TerminalSession running : runningList) {
                         closeSession(running, false);
+                    }
+                    if (!runningList.isEmpty()) {
+                        updateDashboardResumeBar();
                         renderUnifiedSpaces(mLastReport);
                         Toast.makeText(this, trf("'%s' detenido.", "'%s' stopped.", pspec.name), Toast.LENGTH_SHORT).show();
                     }
@@ -3872,11 +3898,15 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
             Runnable prootTermAction = () -> {
                 if (guiMode) {
                     launchGraphicalSpace(null, pspec);
-                } else if (hasActiveSession && mService != null) {
-                    TerminalSession running = mService.findRunningSession(DebianTermService.SessionKind.DEBIAN_PROOT);
+                } else if (mService != null) {
+                    TerminalSession running = mService.findRunningSessionForSpace(prootSpaceKey);
                     if (running != null) {
+                        mSettings.setInstallMode(TerminalSettings.MODE_PROOT);
+                        mSettings.setActiveProotSpaceId(pspec.id);
                         switchToSession(running);
                         showTerminalView();
+                        refreshDrawerSessions();
+                        updatePathButtonsForMode();
                     } else {
                         openNewProotSpaceSession(pspec);
                     }
@@ -4724,7 +4754,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
                 btn.setEnabled(true);
                 if (res.success) {
-                    stageTv.setText(trf("100% — ¡Espacio '%s' listo!", "100% — Space '%s' is ready!", spec.name));
+                    stageTv.setText(trf("100%% — ¡Espacio '%s' listo!", "100%% — Space '%s' is ready!", spec.name));
                     btn.setText(tr("▶ Abrir ", "▶ Open ") + spec.name);
                     btn.setOnClickListener(v -> {
                         dlg.dismiss();
@@ -5990,7 +6020,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle(trf("Instalando %s • Debian %s", "Installing %s • Debian %s", spec.name, spec.release))
+            .setTitle(trf("Instalando %s • %s", "Installing %s • %s", spec.name, ChrootInstaller.distroDisplayName(spec.release)))
             .setView(layout)
             .setCancelable(false)
             .setNegativeButton(tr("Cancelar", "Cancel"), null)
@@ -6037,7 +6067,7 @@ public final class MainActivity extends Activity implements TerminalViewClient, 
                 Button btn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
                 btn.setEnabled(true);
                 if (res.success) {
-                    stageTv.setText(trf("100% — ¡Contenedor '%s' listo!", "100% — Container '%s' is ready!", spec.name));
+                    stageTv.setText(trf("100%% — ¡Contenedor '%s' listo!", "100%% — Container '%s' is ready!", spec.name));
                     btn.setText(tr("▶ Abrir ", "▶ Open ") + spec.name);
                     btn.setOnClickListener(v -> {
                         dlg.dismiss();

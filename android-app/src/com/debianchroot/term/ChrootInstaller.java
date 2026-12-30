@@ -434,7 +434,7 @@ public final class ChrootInstaller {
             }
 
             installSucceeded = true;
-            listener.onProgress(100, AppI18n.trf("Contenedor '%s' (Debian %s) listo.", "Container '%s' (Debian %s) ready.", spec.name, spec.release));
+            listener.onProgress(100, AppI18n.trf("Contenedor '%s' (%s) listo.", "Container '%s' (%s) ready.", spec.name, distroDisplayName(spec.release)));
             return new InstallResult(true, AppI18n.trf("Contenedor '%s' instalado correctamente.", "Container '%s' installed successfully.", spec.name));
         } catch (Exception e) {
             if (cancelled.get()) {

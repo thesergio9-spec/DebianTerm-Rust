@@ -47,6 +47,33 @@ public final class ProotManager {
         return new File(context.getFilesDir(), TMP_DIR_NAME);
     }
 
+    /**
+     * Resolves an isolated {@code PROOT_TMP_DIR} per space so concurrent PRoot spaces never
+     * collide on temporary loader/seccomp files, while keeping legacy {@code files/proot-tmp}
+     * intact for the default installation.
+     */
+    public static String resolveTmpDirPath(String filesDir, String rootfsPath) {
+        String cleanFiles = trimTrailingSlashes(filesDir);
+        String cleanRootfs = trimTrailingSlashes(rootfsPath);
+        String spacesPrefix = cleanFiles + "/" + ProotSpaceManager.SPACES_ROOT_DIR_NAME + "/";
+        if (cleanRootfs.startsWith(spacesPrefix)) {
+            String rel = cleanRootfs.substring(spacesPrefix.length());
+            int slash = rel.indexOf('/');
+            String slug = slash >= 0 ? rel.substring(0, slash) : rel;
+            if (!slug.isEmpty() && !slug.contains("..")) {
+                return spacesPrefix + slug + "/" + TMP_DIR_NAME;
+            }
+        }
+        if (!cleanRootfs.isEmpty() && !cleanRootfs.equals(cleanFiles + "/" + ROOTFS_DIR_NAME)) {
+            File rf = new File(cleanRootfs);
+            File parent = rf.getParentFile();
+            if (parent != null && "rootfs".equals(rf.getName())) {
+                return trimTrailingSlashes(parent.getAbsolutePath()) + "/" + TMP_DIR_NAME;
+            }
+        }
+        return cleanFiles + "/" + TMP_DIR_NAME;
+    }
+
     public static File getLauncherScript(Context context) {
         return new File(context.getFilesDir(), LAUNCHER_REL_PATH);
     }
@@ -85,10 +112,7 @@ public final class ProotManager {
             status.prootVersion = readProotVersion(prootBin);
         }
 
-        boolean hasShell = new File(rootfs, "bin/bash").exists()
-            || new File(rootfs, "usr/bin/bash").exists()
-            || new File(rootfs, "bin/ash").exists()
-            || new File(rootfs, "bin/sh").exists();
+        boolean hasShell = hasGuestShell(rootfs);
         boolean hasDistroMarker = new File(rootfs, "etc/debian_version").exists()
             || new File(rootfs, "etc/os-release").exists()
             || new File(rootfs, "usr/lib/os-release").exists()
@@ -155,12 +179,28 @@ public final class ProotManager {
         }
     }
 
+    private static boolean hasGuestShell(File rootfs) {
+        if (rootfs == null || !rootfs.isDirectory()) return false;
+        String[] candidates = { "bin/bash", "usr/bin/bash", "bin/ash", "bin/sh", "bin/busybox" };
+        for (String rel : candidates) {
+            File f = new File(rootfs, rel);
+            if (f.exists()) return true;
+            // Alpine stores /bin/sh and /bin/ash as absolute symlinks to /bin/busybox,
+            // which appear dangling outside chroot/PRoot unless resolved relative to rootfs.
+            if (TarExtractor.isSymlink(f)) {
+                String target = TarExtractor.readSymlinkTarget(f);
+                if (target != null && target.startsWith("/")) {
+                    File inside = new File(rootfs, target.substring(1));
+                    if (inside.exists()) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public static boolean isRootfsInstalled(File rootfs) {
         if (rootfs == null || !rootfs.isDirectory()) return false;
-        boolean hasShell = new File(rootfs, "bin/bash").exists()
-            || new File(rootfs, "usr/bin/bash").exists()
-            || new File(rootfs, "bin/ash").exists()
-            || new File(rootfs, "bin/sh").exists();
+        boolean hasShell = hasGuestShell(rootfs);
         boolean hasDistro = new File(rootfs, "etc/debian_version").isFile()
             || new File(rootfs, "etc/os-release").isFile()
             || new File(rootfs, "usr/lib/os-release").isFile()
@@ -171,6 +211,9 @@ public final class ProotManager {
 
     private static String readDebianName(File rootfs) {
         File osRel = new File(rootfs, "etc/os-release");
+        if (!osRel.isFile()) {
+            osRel = new File(rootfs, "usr/lib/os-release");
+        }
         if (osRel.isFile()) {
             String txt = readSmallFile(osRel, 4096);
             for (String line : txt.split("\\r?\\n")) {
@@ -182,6 +225,15 @@ public final class ProotManager {
                     if (!val.isEmpty()) return val;
                 }
             }
+        }
+        File alpVer = new File(rootfs, "etc/alpine-release");
+        if (alpVer.isFile()) {
+            String ver = readSmallFile(alpVer, 128).trim();
+            if (!ver.isEmpty()) return "Alpine Linux v" + ver;
+            return "Alpine Linux";
+        }
+        if (new File(rootfs, "etc/arch-release").isFile()) {
+            return "Arch Linux";
         }
         File debVer = new File(rootfs, "etc/debian_version");
         if (debVer.isFile()) {
@@ -461,7 +513,7 @@ public final class ProotManager {
         String cleanLib = trimTrailingSlashes(nativeLibDir);
         String cleanFiles = trimTrailingSlashes(filesDir);
         String cleanRootfs = trimTrailingSlashes(rootfsPath);
-        String tmpDir = cleanFiles + "/" + TMP_DIR_NAME;
+        String tmpDir = resolveTmpDirPath(cleanFiles, cleanRootfs);
 
         StringBuilder sb = new StringBuilder();
         sb.append("#!/system/bin/sh\n");
@@ -527,10 +579,10 @@ public final class ProotManager {
         sb.append("_GUEST_SH='/bin/bash'\n");
         sb.append("_GUEST_LOGIN='--login'\n");
         sb.append("_GUEST_C='-lc'\n");
-        sb.append("if [ ! -x \"$ROOTFS/bin/bash\" ] && [ ! -x \"$ROOTFS/usr/bin/bash\" ]; then\n");
-        sb.append("    if [ -x \"$ROOTFS/bin/ash\" ]; then\n");
+        sb.append("if [ ! -x \"$ROOTFS/bin/bash\" ] && [ ! -x \"$ROOTFS/usr/bin/bash\" ] && [ ! -L \"$ROOTFS/bin/bash\" ]; then\n");
+        sb.append("    if [ -x \"$ROOTFS/bin/ash\" ] || [ -L \"$ROOTFS/bin/ash\" ]; then\n");
         sb.append("        _GUEST_SH='/bin/ash'; _GUEST_LOGIN='-l'; _GUEST_C='-lc'\n");
-        sb.append("    elif [ -x \"$ROOTFS/bin/sh\" ]; then\n");
+        sb.append("    elif [ -x \"$ROOTFS/bin/sh\" ] || [ -L \"$ROOTFS/bin/sh\" ] || [ -x \"$ROOTFS/bin/busybox\" ]; then\n");
         sb.append("        _GUEST_SH='/bin/sh'; _GUEST_LOGIN='-l'; _GUEST_C='-c'\n");
         sb.append("    fi\n");
         sb.append("fi\n\n");
@@ -611,7 +663,10 @@ public final class ProotManager {
         File prootBin = getProotBinary(context);
         File loaderBin = getLoaderBinary(context);
         File loader32Bin = getLoader32Binary(context);
-        File tmpDir = getTmpDir(context);
+        File tmpDir = new File(resolveTmpDirPath(
+            context.getFilesDir().getAbsolutePath(),
+            rootfs.getAbsolutePath()
+        ));
         if (!prootBin.canExecute() || !loaderBin.canExecute() || !rootfs.isDirectory()) {
             return false;
         }

@@ -309,8 +309,8 @@ public final class SpaceImportManager {
             "is_linux_rootfs_dir() {\n" +
             "  _d=\"$1\"\n" +
             "  [ -d \"$_d\" ] || return 1\n" +
-            "  ( [ -x \"$_d/bin/bash\" ] || [ -x \"$_d/usr/bin/bash\" ] || [ -x \"$_d/bin/ash\" ] || [ -x \"$_d/bin/sh\" ] ) || return 1\n" +
-            "  ( [ -f \"$_d/etc/os-release\" ] || [ -f \"$_d/etc/debian_version\" ] || [ -f \"$_d/etc/alpine-release\" ] || [ -f \"$_d/etc/arch-release\" ] ) || return 1\n" +
+            "  ( [ -x \"$_d/bin/bash\" ] || [ -x \"$_d/usr/bin/bash\" ] || [ -x \"$_d/bin/ash\" ] || [ -x \"$_d/bin/sh\" ] || [ -x \"$_d/bin/busybox\" ] || [ -L \"$_d/bin/sh\" ] ) || return 1\n" +
+            "  ( [ -f \"$_d/etc/os-release\" ] || [ -f \"$_d/usr/lib/os-release\" ] || [ -f \"$_d/etc/debian_version\" ] || [ -f \"$_d/etc/alpine-release\" ] || [ -f \"$_d/etc/arch-release\" ] ) || return 1\n" +
             "  return 0\n" +
             "}\n" +
             "is_ext_img() {\n" +
@@ -799,7 +799,7 @@ public final class SpaceImportManager {
 
         sb.append("validate_rootfs() {\n");
         sb.append("  _r=\"$1\"\n");
-        sb.append("  if [ ! -d \"$_r/etc\" ] || ( [ ! -x \"$_r/bin/bash\" ] && [ ! -x \"$_r/usr/bin/bash\" ] && [ ! -x \"$_r/bin/ash\" ] && [ ! -x \"$_r/bin/sh\" ] ); then\n");
+        sb.append("  if [ ! -d \"$_r/etc\" ] || ( [ ! -x \"$_r/bin/bash\" ] && [ ! -x \"$_r/usr/bin/bash\" ] && [ ! -x \"$_r/bin/ash\" ] && [ ! -x \"$_r/bin/sh\" ] && [ ! -x \"$_r/bin/busybox\" ] && [ ! -L \"$_r/bin/sh\" ] ); then\n");
         sb.append("    echo ").append(qErrInvalidRootfs).append(" >&2; exit 22\n");
         sb.append("  fi\n");
         sb.append("}\n");

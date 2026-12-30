@@ -184,7 +184,8 @@ public final class VerifyAll {
         testNativeRuntimeHelperAndMultiDistroCatalog();
         testCustomBindMountsAndSpaceServicesContract();
         testNativeSpaceImporterContract();
-        System.out.println("ALL 43 VERIFICATION TESTS PASSED.");
+        testMultiSpaceConcurrencyAndIsolationContract();
+        System.out.println("ALL 44 VERIFICATION TESTS PASSED.");
     }
 
     private static void testDecset2026() {
@@ -1498,8 +1499,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"30\"") && manifest.contains("android:versionName=\"2.8.0\""),
-            "AndroidManifest must bump versionCode=30 / versionName=2.8.0");
+        check(manifest.contains("android:versionCode=\"31\"") && manifest.contains("android:versionName=\"2.8.1\""),
+            "AndroidManifest must bump versionCode=31 / versionName=2.8.1");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3451,7 +3452,7 @@ public final class VerifyAll {
             Process verProc = new ProcessBuilder(rtArm64.toAbsolutePath().toString(), "version")
                 .redirectErrorStream(true).start();
             String verOut = readAllUtf8(verProc.getInputStream()).trim();
-            check(verProc.waitFor() == 0 && verOut.startsWith("debianterm-rt 2.8.0"),
+            check(verProc.waitFor() == 0 && verOut.startsWith("debianterm-rt 2.8.1"),
                 "libdebianterm_rt.so version output unexpected: " + verOut);
         }
 
@@ -3854,7 +3855,125 @@ public final class VerifyAll {
         }
         check(rejectedExternalAdopt, "Adopt outside /data/local/debian-containers must throw IllegalArgumentException");
 
-        System.out.println("[PASS] Test 43: Native root space importer (Droidspaces discovery, copy/move/adopt safety & sh -n)");
+        // 6. Regression guard: AppI18n.trf must never crash on malformed %, MainActivity must escape 100%%,
+        // and Alpine absolute symlinks (/bin/sh -> /bin/busybox) must be detected & launched cleanly
+        String safeBad = AppI18n.trf("100% — %s", "100% — %s", "Alpine");
+        check(safeBad != null && !safeBad.isEmpty(), "AppI18n.trf must never throw on unescaped %");
+        String safeGood = AppI18n.trf("100%% — %s", "100%% — %s", "Alpine");
+        check("100% — Alpine".equals(safeGood), "AppI18n.trf must format escaped 100%% cleanly, got: " + safeGood);
+        String mainSrc = new String(Files.readAllBytes(Paths.get("src/com/debianchroot/term/MainActivity.java")), StandardCharsets.UTF_8);
+        check(!mainSrc.contains("trf(\"100% "), "MainActivity must not contain unescaped trf(\"100% \")");
+
+        Path alpRoot = Files.createTempDirectory("dt-alpine-sym-test-");
+        try {
+            Files.createDirectories(alpRoot.resolve("bin"));
+            Files.createDirectories(alpRoot.resolve("etc"));
+            Files.write(alpRoot.resolve("bin/busybox"), "#!/bin/sh\n".getBytes(StandardCharsets.UTF_8));
+            Files.createSymbolicLink(alpRoot.resolve("bin/sh"), Paths.get("/bin/busybox"));
+            Files.createSymbolicLink(alpRoot.resolve("bin/ash"), Paths.get("/bin/busybox"));
+            Files.write(alpRoot.resolve("etc/alpine-release"), "3.25.1\n".getBytes(StandardCharsets.UTF_8));
+            check(ProotManager.isRootfsInstalled(alpRoot.toFile()),
+                "ProotManager.isRootfsInstalled must detect Alpine with absolute /bin/busybox symlinks");
+        } finally {
+            TarExtractor.deleteRecursivelyNoFollow(alpRoot.toFile());
+        }
+        String prootAlpScript = ProotManager.generateProotLauncherScript("/lib", "/files", "/files/alpine", false);
+        check(prootAlpScript.contains("[ -L \"$ROOTFS/bin/ash\" ]") && prootAlpScript.contains("[ -L \"$ROOTFS/bin/sh\" ]"),
+            "PRoot launcher must detect symlinked Alpine /bin/ash and /bin/sh");
+        String rootAlpScript = RootContainerManager.buildContainerEntryScript(dstImg);
+        check(rootAlpScript.contains("[ ! -L \"$CHROOT/usr/bin/setsid\" ]") && rootAlpScript.contains("[ -L \"$CHROOT/bin/ash\" ]"),
+            "Root container launcher must support Alpine ash symlink and skip BusyBox setsid symlink");
+
+        System.out.println("[PASS] Test 43: Native root space importer, trf 100%% safety & Alpine symlink compatibility (sh -n)");
+    }
+
+    private static void testMultiSpaceConcurrencyAndIsolationContract() throws Exception {
+        // 1. MS_PRIVATE /dev & /sdcard mount isolation + V4 auto-upgrade marker (prevents MS_SHARED propagation across spaces)
+        check("# DT-ENTRY-V4".equals(ChrootManager.ENTRY_SCRIPT_FAST_MARKER),
+            "ENTRY_SCRIPT_FAST_MARKER must be # DT-ENTRY-V4 to auto-upgrade existing scripts with mount isolation");
+
+        String legacyScript = ChrootManager.generateEntryScript("/data/local/debian");
+        check(legacyScript.contains("# DT-ENTRY-V4")
+            && legacyScript.contains("mount -o private none")
+            && legacyScript.contains("make_private_mount \"$CHROOT/dev\"")
+            && legacyScript.contains("make_private_mount \"$CHROOT/sdcard\"")
+            && legacyScript.contains("safe_umount_target"),
+            "Legacy chroot entry script must isolate /dev and /sdcard mounts with private propagation");
+        shSyntaxCheck("legacy-v4-isolation", legacyScript);
+
+        String ensureSnippet = ChrootManager.buildEnsureRootMountsSnippet("/data/local/debian");
+        check(ensureSnippet.contains("mount -o private none") && ensureSnippet.contains("_dt_priv_mnt \"$_DT_CHROOT/dev\""),
+            "buildEnsureRootMountsSnippet must isolate /dev with private propagation");
+        shSyntaxCheck("ensure-mounts-v4", ensureSnippet);
+
+        RootContainerManager.ContainerSpec imgSpec = RootContainerManager.ContainerSpec.createManaged(
+            "alpine-lab", "Alpine Lab", RootContainerManager.TYPE_IMG, ChrootInstaller.DISTRO_ALPINE_LATEST, 4096, true);
+        String imgEntry = RootContainerManager.buildContainerEntryScript(imgSpec);
+        check(imgEntry.contains("# DT-ENTRY-V4")
+            && imgEntry.contains("mount -o private none")
+            && imgEntry.contains("make_private_mount \"$CHROOT\"")
+            && imgEntry.contains("make_private_mount \"$CHROOT/dev\"")
+            && imgEntry.contains("mount -o private none \"$_ch/proc\"")
+            && imgEntry.contains("/data/local/debian-containers/*)")
+            && imgEntry.contains("safe_umount_target")
+            && imgEntry.contains("while [ \"$_d\" -lt 5 ]; do"),
+            "Managed IMG entry script must isolate /dev, detach sibling container mounts inside unshare -m, and retry loop detach cleanly");
+        shSyntaxCheck("img-v4-isolation", imgEntry);
+
+        // 2. Unmount command preserves session markers for native session-exit --kill-all and retries loop detach
+        String prevRt = ChrootManager.getRuntimeHelperPath();
+        Path fakeRt = Files.createTempFile("dt-rt-mock-", ".so");
+        try {
+            fakeRt.toFile().setExecutable(true);
+            ChrootManager.setRuntimeHelperPath(fakeRt.toAbsolutePath().toString());
+            String umountCmd = RootContainerManager.buildUnmountContainerCommand(imgSpec);
+            int sessExitIdx = umountCmd.indexOf("session-exit --chroot");
+            int rmSessBefore = umountCmd.indexOf("rm -f \"$_f\"");
+            check(sessExitIdx > 0 && (rmSessBefore < 0 || rmSessBefore > sessExitIdx),
+                "buildUnmountContainerCommand must NOT delete session markers before native session-exit --kill-all");
+            check(umountCmd.contains("_dt_priv \"$CH/dev\"") && umountCmd.contains("_dt_um_img")
+                && umountCmd.contains("while [ \"$_d\" -lt 5 ]; do"),
+                "buildUnmountContainerCommand must isolate /dev before unmount and retry losetup -d");
+            shSyntaxCheck("img-unmount-v4", umountCmd);
+        } finally {
+            ChrootManager.setRuntimeHelperPath(prevRt);
+            Files.deleteIfExists(fakeRt);
+        }
+
+        // 3. Per-space TerminalSession tracking API on DebianTermService (zero cross-space collision)
+        Method getKey = DebianTermService.class.getMethod("getSessionSpaceKey", TerminalSession.class);
+        Method findOne = DebianTermService.class.getMethod("findRunningSessionForSpace", String.class);
+        Method findAll = DebianTermService.class.getMethod("findRunningSessionsForSpace", String.class);
+        check(Modifier.isPublic(getKey.getModifiers()) && getKey.getReturnType() == String.class
+            && Modifier.isPublic(findOne.getModifiers()) && findOne.getReturnType() == TerminalSession.class
+            && Modifier.isPublic(findAll.getModifiers()) && List.class.isAssignableFrom(findAll.getReturnType()),
+            "DebianTermService must expose public per-space session lookup APIs");
+        String mainSrc = new String(Files.readAllBytes(Paths.get("src/com/debianchroot/term/MainActivity.java")), StandardCharsets.UTF_8);
+        check(mainSrc.contains("findRunningSessionForSpace(rootSpaceKey)")
+            && mainSrc.contains("findRunningSessionsForSpace(rootSpaceKey)")
+            && mainSrc.contains("findRunningSessionForSpace(prootSpaceKey)")
+            && mainSrc.contains("findRunningSessionsForSpace(prootSpaceKey)"),
+            "MainActivity unified space cards must use exact per-space session lookup & stop APIs");
+
+        // 4. Isolated per-space PROOT_TMP_DIR
+        String files = "/data/user/0/com.debianchroot.term/files";
+        String legacyTmp = ProotManager.resolveTmpDirPath(files, files + "/debian12-proot");
+        String s1Tmp = ProotManager.resolveTmpDirPath(files, files + "/proot-spaces/alpine-1/rootfs");
+        String s2Tmp = ProotManager.resolveTmpDirPath(files, files + "/proot-spaces/debian-2/rootfs");
+        check((files + "/proot-tmp").equals(legacyTmp), "Legacy PRoot tmp dir mismatch: " + legacyTmp);
+        check((files + "/proot-spaces/alpine-1/proot-tmp").equals(s1Tmp), "Space 1 PRoot tmp dir mismatch: " + s1Tmp);
+        check((files + "/proot-spaces/debian-2/proot-tmp").equals(s2Tmp), "Space 2 PRoot tmp dir mismatch: " + s2Tmp);
+        check(!s1Tmp.equals(s2Tmp) && !s1Tmp.equals(legacyTmp), "Concurrent PRoot spaces must get distinct PROOT_TMP_DIR paths");
+
+        String p1Script = ProotManager.generateProotLauncherScript("/lib", files, files + "/proot-spaces/alpine-1/rootfs", false);
+        String p2Script = ProotManager.generateProotLauncherScript("/lib", files, files + "/proot-spaces/debian-2/rootfs", false);
+        check(p1Script.contains("export PROOT_TMP_DIR='" + s1Tmp + "'")
+            && p2Script.contains("export PROOT_TMP_DIR='" + s2Tmp + "'"),
+            "Generated PRoot launchers must export isolated per-space PROOT_TMP_DIR");
+        shSyntaxCheck("proot-space-1-tmp", p1Script);
+        shSyntaxCheck("proot-space-2-tmp", p2Script);
+
+        System.out.println("[PASS] Test 44: Multi-space concurrency hardening (MS_PRIVATE /dev, loop detach, per-space sessions & PROOT_TMP_DIR)");
     }
 
     private static String fetchText(String urlStr) throws Exception {

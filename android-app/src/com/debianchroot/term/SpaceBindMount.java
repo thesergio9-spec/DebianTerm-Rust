@@ -187,6 +187,7 @@ public final class SpaceBindMount {
             sb.append("            *)\n");
             sb.append("                mkdir -p \"$_dt_cg\" 2>/dev/null || true\n");
             sb.append("                if run_mount -o bind \"$_dt_ch\" \"$_dt_cg\" >/dev/null 2>&1; then\n");
+            sb.append("                    make_private_mount \"$_dt_cg\"\n");
             if (m.readOnly) {
                 sb.append("                    run_mount -o remount,ro,bind \"$_dt_cg\" >/dev/null 2>&1 || true\n");
             }
@@ -212,7 +213,7 @@ public final class SpaceBindMount {
             String qGuestRel = ChrootManager.shellQuote(m.guestPath);
             sb.append("    _dt_ctgt=\"$CHROOT\"").append(qGuestRel).append('\n');
             sb.append("    case \"$_dt_um\" in\n");
-            sb.append("        *\" $_dt_ctgt \"*) umount \"$_dt_ctgt\" 2>/dev/null || umount -l \"$_dt_ctgt\" 2>/dev/null || true ;;\n");
+            sb.append("        *\" $_dt_ctgt \"*) safe_umount_target \"$_dt_ctgt\" ;;\n");
             sb.append("    esac\n");
         }
         return sb.toString();
@@ -254,6 +255,7 @@ public final class SpaceBindMount {
         sb.append("mkdir -p \"$D\" 2>/dev/null || true\n");
         sb.append("if ! grep -Fq \" $D \" /proc/mounts 2>/dev/null; then\n");
         sb.append("  mount -o bind \"$H\" \"$D\" || exit 4\n");
+        sb.append("  mount -o private none \"$D\" >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate \"$D\" >/dev/null 2>&1 || mount --make-rprivate \"$D\" >/dev/null 2>&1 || true\n");
         if (m.readOnly) {
             sb.append("  mount -o remount,ro,bind \"$D\" 2>/dev/null || true\n");
         }
@@ -271,6 +273,7 @@ public final class SpaceBindMount {
         String qDst = ChrootManager.shellQuote(cleanRoot + m.guestPath);
         return "D=" + qDst + "\n" +
             "if grep -Fq \" $D \" /proc/mounts 2>/dev/null; then\n" +
+            "  mount -o private none \"$D\" >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate \"$D\" >/dev/null 2>&1 || mount --make-rprivate \"$D\" >/dev/null 2>&1 || true\n" +
             "  umount \"$D\" 2>/dev/null || umount -l \"$D\" 2>/dev/null || true\n" +
             "fi\n" +
             "echo 'UMOUNTED_OK'\n";

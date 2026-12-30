@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use crate::procfs::{
     count_live_sessions_and_prune, current_euid, default_session_dir_for_chroot, normalize_path,
     parse_proc_stat, root_matches_chroot, scan_chroot_procs, scan_chroot_procs_with_opts,
+    session_marker_alive,
 };
 
 /// Options for single-pass native session teardown (`session-exit`).
@@ -36,14 +37,30 @@ pub fn run_session_exit(args: &SessionExitArgs) -> i32 {
         let _ = fs::remove_file(sess_dir.join(opid.to_string()));
     }
 
-    let remaining_sessions = count_live_sessions_and_prune(&sess_dir);
+    let self_ancestors = collect_self_ancestors();
+    let kill_all_session_owners: Vec<u32> = if args.kill_all {
+        collect_live_session_owner_pids(&sess_dir, &self_ancestors)
+    } else {
+        Vec::new()
+    };
+
     let scan = scan_chroot_procs_with_opts(&clean_c, &sess_dir, None, args.allow_stale_ns);
+
+    let remaining_sessions = if args.kill_all {
+        clear_session_dir(&sess_dir);
+        0
+    } else {
+        count_live_sessions_and_prune(&sess_dir)
+    };
 
     let mut targets: HashSet<u32> = HashSet::new();
     let has_sid = !args.session_id.trim().is_empty();
     let target_sid = args.session_id.trim();
 
     for p in &scan.procs {
+        if self_ancestors.contains(&p.pid) {
+            continue;
+        }
         if has_sid && !p.is_keepalive && p.session_id == target_sid {
             targets.insert(p.pid);
         }
@@ -58,7 +75,10 @@ pub fn run_session_exit(args: &SessionExitArgs) -> i32 {
         while added {
             added = false;
             for p in &scan.procs {
-                if !targets.contains(&p.pid) && targets.contains(&p.ppid) {
+                if !self_ancestors.contains(&p.pid)
+                    && !targets.contains(&p.pid)
+                    && targets.contains(&p.ppid)
+                {
                     targets.insert(p.pid);
                     added = true;
                 }
@@ -66,6 +86,55 @@ pub fn run_session_exit(args: &SessionExitArgs) -> i32 {
         }
         let pids: Vec<u32> = targets.iter().copied().collect();
         reap_pids_safely(&pids, Duration::from_millis(800));
+    }
+
+    // On full container stop (--kill-all), also ensure host namespace wrappers (`unshare`) and
+    // registered session owner shells (`enter.sh`) exit before returning `UMOUNT=`, so cloned
+    // mount namespaces immediately drop vfsmount references to ext4 loopback devices.
+    if args.kill_all {
+        let mut wrapper_roots: HashSet<u32> = kill_all_session_owners.into_iter().collect();
+        for p in &scan.procs {
+            if p.ppid > 1 && !self_ancestors.contains(&p.ppid) && !targets.contains(&p.ppid) {
+                if let Ok(comm) = fs::read_to_string(format!("/proc/{}/comm", p.ppid)) {
+                    let c = comm.trim();
+                    if c == "unshare" || c == "chroot" {
+                        wrapper_roots.insert(p.ppid);
+                    }
+                }
+            }
+        }
+        if !wrapper_roots.is_empty() {
+            let root_vec: Vec<u32> = wrapper_roots.iter().copied().collect();
+            let ppid_map = build_host_ppid_map();
+            let desc = collect_descendants_from_ppid_map(&ppid_map, &root_vec, std::process::id());
+            let mut all_wrappers: Vec<u32> = desc
+                .into_iter()
+                .chain(root_vec)
+                .filter(|p| *p > 1 && !self_ancestors.contains(p))
+                .collect();
+            all_wrappers.sort_unstable();
+            all_wrappers.dedup();
+
+            // Give wrappers a short grace window to exit naturally after their chroot child died.
+            let natural_deadline = Instant::now() + Duration::from_millis(180);
+            while Instant::now() < natural_deadline {
+                if all_wrappers
+                    .iter()
+                    .all(|p| !Path::new(&format!("/proc/{p}")).exists())
+                {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            let live_wrappers: Vec<u32> = all_wrappers
+                .into_iter()
+                .filter(|p| Path::new(&format!("/proc/{p}")).exists())
+                .collect();
+            if !live_wrappers.is_empty() {
+                reap_pids_safely(&live_wrappers, Duration::from_millis(600));
+            }
+        }
+        clear_session_dir(&sess_dir);
     }
 
     let left_procs = scan
@@ -367,8 +436,69 @@ fn reap_pids_safely(pids: &[u32], grace: Duration) {
         .collect();
     if !survivors.is_empty() {
         send_signal("-KILL", &survivors);
-        thread::sleep(Duration::from_millis(25));
+        let kill_deadline = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < kill_deadline {
+            if survivors
+                .iter()
+                .all(|p| !Path::new(&format!("/proc/{p}")).exists())
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
     }
+}
+
+fn collect_self_ancestors() -> HashSet<u32> {
+    let mut ancestors = HashSet::new();
+    let mut cur = std::process::id();
+    for _ in 0..64 {
+        if cur <= 1 || !ancestors.insert(cur) {
+            break;
+        }
+        let Ok(st) = fs::read_to_string(format!("/proc/{cur}/stat")) else {
+            break;
+        };
+        let Some((_, ppid, _)) = parse_proc_stat(&st) else {
+            break;
+        };
+        cur = ppid;
+    }
+    ancestors
+}
+
+fn collect_live_session_owner_pids(session_dir: &Path, skip: &HashSet<u32>) -> Vec<u32> {
+    let Ok(entries) = fs::read_dir(session_dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.path().is_file() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let Ok(spid) = name.parse::<u32>() else {
+            continue;
+        };
+        if spid > 1 && !skip.contains(&spid) && session_marker_alive(session_dir, spid, None) {
+            out.push(spid);
+        }
+    }
+    out
+}
+
+fn clear_session_dir(session_dir: &Path) {
+    if let Ok(entries) = fs::read_dir(session_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    let _ = fs::remove_dir(session_dir);
 }
 
 fn send_signal(sig: &str, pids: &[u32]) {
@@ -444,5 +574,25 @@ mod tests {
         map.insert(300, vec![999]);
         let desc = collect_descendants_from_ppid_map(&map, &[100], 999);
         assert_eq!(desc, vec![300, 201, 200]);
+    }
+
+    #[test]
+    fn self_ancestors_always_includes_current_process() {
+        let anc = collect_self_ancestors();
+        assert!(anc.contains(&std::process::id()));
+        assert!(!anc.contains(&1));
+    }
+
+    #[test]
+    fn clear_session_dir_removes_marker_files_and_empty_dir() {
+        let base = std::env::temp_dir().join(format!("dt-reap-sess-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("999999"), "12345\n").unwrap();
+        let skip = collect_self_ancestors();
+        let owners = collect_live_session_owner_pids(&base, &skip);
+        assert!(owners.is_empty());
+        clear_session_dir(&base);
+        assert!(!base.exists());
     }
 }

@@ -187,16 +187,34 @@ pub fn run_inspect_all(specs: &[String]) -> i32 {
 }
 
 pub fn detect_rootfs_exists(chroot: &Path) -> bool {
-    let has_shell = is_executable(&chroot.join("bin/bash"))
-        || is_executable(&chroot.join("usr/bin/bash"))
-        || is_executable(&chroot.join("bin/ash"))
-        || is_executable(&chroot.join("bin/sh"));
+    let has_shell = is_guest_executable(chroot, "bin/bash")
+        || is_guest_executable(chroot, "usr/bin/bash")
+        || is_guest_executable(chroot, "bin/ash")
+        || is_guest_executable(chroot, "bin/sh")
+        || is_guest_executable(chroot, "bin/busybox");
     let has_release = chroot.join("etc/debian_version").is_file()
         || chroot.join("etc/os-release").is_file()
         || chroot.join("usr/lib/os-release").is_file()
         || chroot.join("etc/alpine-release").is_file()
         || chroot.join("etc/arch-release").is_file();
     has_shell && has_release
+}
+
+/// Checks whether `chroot/<rel>` is executable, resolving absolute guest symlinks
+/// (such as Alpine's `/bin/sh -> /bin/busybox`) relative to `chroot`.
+pub fn is_guest_executable(chroot: &Path, rel: &str) -> bool {
+    let path = chroot.join(rel);
+    if is_executable(&path) {
+        return true;
+    }
+    if let Ok(target) = fs::read_link(&path) {
+        if let Some(target_str) = target.to_str() {
+            if let Some(stripped) = target_str.strip_prefix('/') {
+                return is_executable(&chroot.join(stripped));
+            }
+        }
+    }
+    false
 }
 
 pub fn is_executable(path: &Path) -> bool {
@@ -527,6 +545,26 @@ mod tests {
             Some("Alpine Linux v3.22")
         );
         assert_eq!(read_distro_version(&base).as_deref(), Some("3.22.0"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn detects_alpine_absolute_busybox_symlink_rootfs() {
+        let base = std::env::temp_dir().join(format!("dt-rt-alp-sym-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("bin")).unwrap();
+        fs::create_dir_all(base.join("etc")).unwrap();
+        let bb = base.join("bin/busybox");
+        fs::write(&bb, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&bb, fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("/bin/busybox", base.join("bin/sh")).unwrap();
+        std::os::unix::fs::symlink("/bin/busybox", base.join("bin/ash")).unwrap();
+        fs::write(base.join("etc/alpine-release"), "3.25.1\n").unwrap();
+
+        assert!(is_guest_executable(&base, "bin/sh"));
+        assert!(is_guest_executable(&base, "bin/ash"));
+        assert!(detect_rootfs_exists(&base));
 
         let _ = fs::remove_dir_all(&base);
     }

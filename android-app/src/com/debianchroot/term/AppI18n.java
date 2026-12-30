@@ -98,11 +98,17 @@ public final class AppI18n {
         return isSpanish() ? es : en;
     }
 
-    /** Formats a localized string using the active locale. */
+    /** Formats a localized string using the active locale (never crashes UI on format error). */
     public static String trf(String esFmt, String enFmt, Object... args) {
         boolean es = isSpanish();
+        String fmt = es ? esFmt : enFmt;
+        if (fmt == null) return "";
         Locale loc = es ? new Locale(LANG_ES) : Locale.US;
-        return String.format(loc, es ? esFmt : enFmt, args);
+        try {
+            return String.format(loc, fmt, args);
+        } catch (java.util.IllegalFormatException e) {
+            return fmt;
+        }
     }
 
     /** Returns a localized display label for a stored language option. */
