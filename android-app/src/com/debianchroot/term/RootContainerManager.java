@@ -627,7 +627,17 @@ public final class RootContainerManager {
             "    mkdir -p \"$CHROOT/dev\" \"$CHROOT/dev/pts\" \"$CHROOT/proc\" \"$CHROOT/sys\" \"$CHROOT/tmp\" \"$CHROOT/dev/shm\" \"$CHROOT/sdcard\" \"$CHROOT/external_sd\" 2>/dev/null || true\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/dev \"*) ;; *) run_mount -o bind /dev \"$CHROOT/dev\" >/dev/null 2>&1 || true ;; esac\n" +
             "    make_private_mount \"$CHROOT/dev\"\n" +
-            "    case \"$_dt_mnts\" in *\" $CHROOT/dev/pts \"*) ;; *) run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true ;; esac\n" +
+            "    case \"$_dt_mnts\" in\n" +
+            "        *\" $CHROOT/dev/pts \"*) ;;\n" +
+            "        *)\n" +
+            "            if [ -d /dev/pts ]; then\n" +
+            "                run_mount -o bind /dev/pts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
+            "            else\n" +
+            "                run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
+            "            fi\n" +
+            "            ;;\n" +
+            "    esac\n" +
+            "    make_private_mount \"$CHROOT/dev/pts\"\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/proc \"*) ;; *) run_mount -t proc proc \"$CHROOT/proc\" >/dev/null 2>&1 || true ;; esac\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/sys \"*) ;; *) run_mount -t sysfs sysfs \"$CHROOT/sys\" >/dev/null 2>&1 || true ;; esac\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/tmp \"*) ;; *) run_mount -t tmpfs -o mode=1777 tmpfs \"$CHROOT/tmp\" >/dev/null 2>&1 || true ;; esac\n" +
@@ -674,6 +684,7 @@ public final class RootContainerManager {
             "        cleanup_orphans\n" +
             "    fi\n" +
             "    _dt_um=$(cat /proc/mounts 2>/dev/null || true)\n" +
+            "    make_private_mount \"$CHROOT/dev/pts\"\n" +
             "    make_private_mount \"$CHROOT/dev\"\n" +
             "    make_private_mount \"$CHROOT/sdcard\"\n" +
             "    make_private_mount \"$CHROOT/external_sd\"\n" +
@@ -701,6 +712,7 @@ public final class RootContainerManager {
             "            if [ \"${DEBIANTERM_KEEP_MOUNTED:-0}\" != '1' ]; then\n" +
             "                case \"$_dt_ex\" in\n" +
             "                    *'SHOULD_UMOUNT=1'*)\n" +
+            "                        make_private_mount \"$CHROOT/dev/pts\"\n" +
             "                        make_private_mount \"$CHROOT/dev\"\n" +
             "                        make_private_mount \"$CHROOT/sdcard\"\n" +
             "                        make_private_mount \"$CHROOT/external_sd\"\n" +
@@ -780,9 +792,9 @@ public final class RootContainerManager {
             "            if [ \"$_m\" = \"exec\" ]; then\n" +
             "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" \"$_sh\" -lc \"$_c\"\n" +
             "            elif [ -t 0 ] && [ -x \"$_ch/usr/bin/setsid\" ] && [ ! -L \"$_ch/usr/bin/setsid\" ]; then\n" +
-            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /usr/bin/setsid -w -c \"$_sh\" -lc \"cd /root 2>/dev/null || true; exec $_sh -l\"\n" +
+            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" /usr/bin/setsid -w -c \"$_sh\" -c \"cd /root 2>/dev/null || true; exec $_sh -l\"\n" +
             "            else\n" +
-            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" \"$_sh\" -lc \"cd /root 2>/dev/null || true; exec $_sh -l\"\n" +
+            "                exec env -i HOME=/root USER=root LOGNAME=root TERM=\"$_term\" COLORTERM=truecolor LANG=C.UTF-8 TMPDIR=/tmp DEBIANTERM_CONTAINER=\"$_host\" DEBIANTERM_SESSION_ID=\"$_sid\" PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin chroot \"$_ch\" \"$_sh\" -c \"cd /root 2>/dev/null || true; exec $_sh -l\"\n" +
             "            fi\n" +
             "        ' _ \"$CHROOT\" \"$CONTAINER_HOST\" \"$_mode\" \"$_cmd\" \"${TERM:-xterm-256color}\" \"$SESSION_ID\" \"$_gsh\"\n" +
             "        return $?\n" +
@@ -1160,7 +1172,7 @@ public final class RootContainerManager {
             sb.append("if [ -x ").append(ChrootManager.shellQuote(rt)).append(" ]; then\n");
             sb.append("  _ex=$(").append(ChrootManager.shellQuote(rt))
                 .append(" session-exit --chroot \"$CH\" --session-dir \"$SESSION_DIR\" --kill-all 2>/dev/null) && {\n");
-            sb.append("    _dt_priv \"$CH/dev\"; _dt_priv \"$CH/sdcard\"; _dt_priv \"$CH/external_sd\"\n");
+            sb.append("    _dt_priv \"$CH/dev/pts\"; _dt_priv \"$CH/dev\"; _dt_priv \"$CH/sdcard\"; _dt_priv \"$CH/external_sd\"\n");
             sb.append("    printf '%s\\n' \"$_ex\" | while IFS= read -r _l; do\n");
             sb.append("      case \"$_l\" in UMOUNT=*) _dt_um \"${_l#UMOUNT=}\" ;; esac\n");
             sb.append("    done\n");
@@ -1181,7 +1193,7 @@ public final class RootContainerManager {
         sb.append("if [ -x \"$SC\" ]; then \"$SC\" umount 2>/dev/null || true; fi\n");
         sb.append("clear_session_files\n");
         sb.append("stop_all_chroot_procs\n");
-        sb.append("_dt_priv \"$CH/dev\"; _dt_priv \"$CH/sdcard\"; _dt_priv \"$CH/external_sd\"\n");
+        sb.append("_dt_priv \"$CH/dev/pts\"; _dt_priv \"$CH/dev\"; _dt_priv \"$CH/sdcard\"; _dt_priv \"$CH/external_sd\"\n");
         sb.append("for _sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n");
         sb.append("  _dt_um \"$CH/$_sub\"\n");
         sb.append("done\n");

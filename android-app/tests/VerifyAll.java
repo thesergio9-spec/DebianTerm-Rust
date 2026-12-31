@@ -1500,8 +1500,8 @@ public final class VerifyAll {
         }
 
         String manifest = new String(Files.readAllBytes(Paths.get("AndroidManifest.xml")), StandardCharsets.UTF_8);
-        check(manifest.contains("android:versionCode=\"32\"") && manifest.contains("android:versionName=\"2.8.2\""),
-            "AndroidManifest must bump versionCode=32 / versionName=2.8.2");
+        check(manifest.contains("android:versionCode=\"33\"") && manifest.contains("android:versionName=\"2.8.3\""),
+            "AndroidManifest must bump versionCode=33 / versionName=2.8.3");
         check(manifest.contains("|density|") && manifest.contains("fontScale")
                 && manifest.contains("layoutDirection") && manifest.contains("screenSize"),
             "MainActivity configChanges must cover density/fontScale/layoutDirection/screenSize");
@@ -3889,37 +3889,46 @@ public final class VerifyAll {
     }
 
     private static void testMultiSpaceConcurrencyAndIsolationContract() throws Exception {
-        // 1. MS_PRIVATE /dev & /sdcard mount isolation + V4 auto-upgrade marker (prevents MS_SHARED propagation across spaces)
-        check("# DT-ENTRY-V4".equals(ChrootManager.ENTRY_SCRIPT_FAST_MARKER),
-            "ENTRY_SCRIPT_FAST_MARKER must be # DT-ENTRY-V4 to auto-upgrade existing scripts with mount isolation");
+        // 1. MS_PRIVATE /dev, /dev/pts (bind host PTYs) & /sdcard mount isolation + V5 auto-upgrade marker
+        check("# DT-ENTRY-V5".equals(ChrootManager.ENTRY_SCRIPT_FAST_MARKER),
+            "ENTRY_SCRIPT_FAST_MARKER must be # DT-ENTRY-V5 to auto-upgrade existing scripts with private /dev/pts bind & single login shell");
 
         String legacyScript = ChrootManager.generateEntryScript("/data/local/debian");
-        check(legacyScript.contains("# DT-ENTRY-V4")
+        check(legacyScript.contains("# DT-ENTRY-V5")
             && legacyScript.contains("mount -o private none")
             && legacyScript.contains("make_private_mount \"$CHROOT/dev\"")
+            && legacyScript.contains("run_mount -o bind /dev/pts \"$CHROOT/dev/pts\"")
+            && legacyScript.contains("make_private_mount \"$CHROOT/dev/pts\"")
             && legacyScript.contains("make_private_mount \"$CHROOT/sdcard\"")
             && legacyScript.contains("safe_umount_target"),
-            "Legacy chroot entry script must isolate /dev and /sdcard mounts with private propagation");
-        shSyntaxCheck("legacy-v4-isolation", legacyScript);
+            "Legacy chroot entry script must bind host /dev/pts and isolate /dev, /dev/pts, and /sdcard mounts with private propagation");
+        shSyntaxCheck("legacy-v5-isolation", legacyScript);
 
         String ensureSnippet = ChrootManager.buildEnsureRootMountsSnippet("/data/local/debian");
-        check(ensureSnippet.contains("mount -o private none") && ensureSnippet.contains("_dt_priv_mnt \"$_DT_CHROOT/dev\""),
-            "buildEnsureRootMountsSnippet must isolate /dev with private propagation");
-        shSyntaxCheck("ensure-mounts-v4", ensureSnippet);
+        check(ensureSnippet.contains("mount -o private none")
+            && ensureSnippet.contains("_dt_priv_mnt \"$_DT_CHROOT/dev\"")
+            && ensureSnippet.contains("mount -o bind /dev/pts \"$_DT_CHROOT/dev/pts\"")
+            && ensureSnippet.contains("_dt_priv_mnt \"$_DT_CHROOT/dev/pts\""),
+            "buildEnsureRootMountsSnippet must bind host /dev/pts and isolate /dev & /dev/pts with private propagation");
+        shSyntaxCheck("ensure-mounts-v5", ensureSnippet);
 
         RootContainerManager.ContainerSpec imgSpec = RootContainerManager.ContainerSpec.createManaged(
             "alpine-lab", "Alpine Lab", RootContainerManager.TYPE_IMG, ChrootInstaller.DISTRO_ALPINE_LATEST, 4096, true);
         String imgEntry = RootContainerManager.buildContainerEntryScript(imgSpec);
-        check(imgEntry.contains("# DT-ENTRY-V4")
+        check(imgEntry.contains("# DT-ENTRY-V5")
             && imgEntry.contains("mount -o private none")
             && imgEntry.contains("make_private_mount \"$CHROOT\"")
             && imgEntry.contains("make_private_mount \"$CHROOT/dev\"")
+            && imgEntry.contains("run_mount -o bind /dev/pts \"$CHROOT/dev/pts\"")
+            && imgEntry.contains("make_private_mount \"$CHROOT/dev/pts\"")
             && imgEntry.contains("mount -o private none \"$_ch/proc\"")
             && imgEntry.contains("/data/local/debian-containers/*)")
             && imgEntry.contains("safe_umount_target")
-            && imgEntry.contains("while [ \"$_d\" -lt 5 ]; do"),
-            "Managed IMG entry script must isolate /dev, detach sibling container mounts inside unshare -m, and retry loop detach cleanly");
-        shSyntaxCheck("img-v4-isolation", imgEntry);
+            && imgEntry.contains("while [ \"$_d\" -lt 5 ]; do")
+            && imgEntry.contains("\"$_sh\" -c \"cd /root 2>/dev/null || true; exec $_sh -l\"")
+            && !imgEntry.contains("\"$_sh\" -lc \"cd /root"),
+            "Managed IMG entry script must bind host /dev/pts privately, avoid double login shell (-lc + exec -l), detach sibling mounts, and retry loop detach");
+        shSyntaxCheck("img-v5-isolation", imgEntry);
 
         // 2. Unmount command preserves session markers for native session-exit --kill-all and retries loop detach
         String prevRt = ChrootManager.getRuntimeHelperPath();
@@ -3932,9 +3941,9 @@ public final class VerifyAll {
             int rmSessBefore = umountCmd.indexOf("rm -f \"$_f\"");
             check(sessExitIdx > 0 && (rmSessBefore < 0 || rmSessBefore > sessExitIdx),
                 "buildUnmountContainerCommand must NOT delete session markers before native session-exit --kill-all");
-            check(umountCmd.contains("_dt_priv \"$CH/dev\"") && umountCmd.contains("_dt_um_img")
+            check(umountCmd.contains("_dt_priv \"$CH/dev/pts\"") && umountCmd.contains("_dt_priv \"$CH/dev\"") && umountCmd.contains("_dt_um_img")
                 && umountCmd.contains("while [ \"$_d\" -lt 5 ]; do"),
-                "buildUnmountContainerCommand must isolate /dev before unmount and retry losetup -d");
+                "buildUnmountContainerCommand must isolate /dev/pts and /dev before unmount and retry losetup -d");
             shSyntaxCheck("img-unmount-v4", umountCmd);
         } finally {
             ChrootManager.setRuntimeHelperPath(prevRt);

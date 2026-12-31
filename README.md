@@ -4,7 +4,7 @@
 
 Safe Rust (`#![forbid(unsafe_code)]`) implementation of **DebianTerm**'s terminal emulation, graphics decoding, archive extraction, and isolated POSIX PTY engines (Hybrid Option 1 architecture) with **automatic Java fallback** and full Android UI, Native X11 (`libXlorie`), VNC, Root Multi-Container Manager, and Safe Debian Upgrade Wizard.
 
-> **Download Signed Hybrid APK (`v2.8.2-rust` • `arm64-v8a` + `armeabi-v7a` Rust native core + static Rust runtime helper `libdebianterm_rt.so`):** [Latest Release](https://github.com/thesergio9-spec/DebianTerm-Rust/releases/latest)
+> **Download Signed Hybrid APK (`v2.8.3-rust` • `arm64-v8a` + `armeabi-v7a` Rust native core + static Rust runtime helper `libdebianterm_rt.so`):** [Latest Release](https://github.com/thesergio9-spec/DebianTerm-Rust/releases/latest)
 
 ## Architecture (Option 1 — Hybrid Core)
 

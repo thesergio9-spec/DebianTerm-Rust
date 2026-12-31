@@ -996,7 +996,14 @@ public final class ChrootManager {
             "mkdir -p \"$_DT_CHROOT/dev\" \"$_DT_CHROOT/dev/pts\" \"$_DT_CHROOT/proc\" \"$_DT_CHROOT/sys\" \"$_DT_CHROOT/tmp\" \"$_DT_CHROOT/dev/shm\" \"$_DT_CHROOT/sdcard\" 2>/dev/null || true\n" +
             "if ! _dt_is_mnt \"$_DT_CHROOT/dev\"; then mount -o bind /dev \"$_DT_CHROOT/dev\" >/dev/null 2>&1 || true; fi\n" +
             "_dt_priv_mnt \"$_DT_CHROOT/dev\"\n" +
-            "_dt_is_mnt \"$_DT_CHROOT/dev/pts\" || mount -t devpts -o gid=5,mode=620 devpts \"$_DT_CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
+            "if ! _dt_is_mnt \"$_DT_CHROOT/dev/pts\"; then\n" +
+            "    if [ -d /dev/pts ]; then\n" +
+            "        mount -o bind /dev/pts \"$_DT_CHROOT/dev/pts\" >/dev/null 2>&1 || mount -t devpts -o gid=5,mode=620 devpts \"$_DT_CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
+            "    else\n" +
+            "        mount -t devpts -o gid=5,mode=620 devpts \"$_DT_CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
+            "    fi\n" +
+            "fi\n" +
+            "_dt_priv_mnt \"$_DT_CHROOT/dev/pts\"\n" +
             "_dt_is_mnt \"$_DT_CHROOT/proc\" || mount -t proc proc \"$_DT_CHROOT/proc\" >/dev/null 2>&1 || true\n" +
             "_dt_is_mnt \"$_DT_CHROOT/sys\" || mount -t sysfs sysfs \"$_DT_CHROOT/sys\" >/dev/null 2>&1 || true\n" +
             "_dt_is_mnt \"$_DT_CHROOT/tmp\" || mount -t tmpfs -o mode=1777 tmpfs \"$_DT_CHROOT/tmp\" >/dev/null 2>&1 || true\n" +
@@ -1309,7 +1316,7 @@ public final class ChrootManager {
             "}\n";
     }
 
-    public static final String ENTRY_SCRIPT_FAST_MARKER = "# DT-ENTRY-V4";
+    public static final String ENTRY_SCRIPT_FAST_MARKER = "# DT-ENTRY-V5";
     private static final Set<String> sCheckedUpgradeScripts = new HashSet<>();
 
     public static String generateEntryScript(String chrootPath) {
@@ -1406,7 +1413,17 @@ public final class ChrootManager {
             "\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/dev \"*) ;; *) run_mount -o bind /dev \"$CHROOT/dev\" >/dev/null 2>&1 || true ;; esac\n" +
             "    make_private_mount \"$CHROOT/dev\"\n" +
-            "    case \"$_dt_mnts\" in *\" $CHROOT/dev/pts \"*) ;; *) run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true ;; esac\n" +
+            "    case \"$_dt_mnts\" in\n" +
+            "        *\" $CHROOT/dev/pts \"*) ;;\n" +
+            "        *)\n" +
+            "            if [ -d /dev/pts ]; then\n" +
+            "                run_mount -o bind /dev/pts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
+            "            else\n" +
+            "                run_mount -t devpts -o gid=5,mode=620 devpts \"$CHROOT/dev/pts\" >/dev/null 2>&1 || true\n" +
+            "            fi\n" +
+            "            ;;\n" +
+            "    esac\n" +
+            "    make_private_mount \"$CHROOT/dev/pts\"\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/proc \"*) ;; *) run_mount -t proc proc \"$CHROOT/proc\" >/dev/null 2>&1 || true ;; esac\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/sys \"*) ;; *) run_mount -t sysfs sysfs \"$CHROOT/sys\" >/dev/null 2>&1 || true ;; esac\n" +
             "    case \"$_dt_mnts\" in *\" $CHROOT/tmp \"*) ;; *) run_mount -t tmpfs -o mode=1777 tmpfs \"$CHROOT/tmp\" >/dev/null 2>&1 || true ;; esac\n" +
@@ -1455,6 +1472,7 @@ public final class ChrootManager {
             "        cleanup_orphans\n" +
             "    fi\n" +
             "    _dt_um=$(cat /proc/mounts 2>/dev/null || true)\n" +
+            "    make_private_mount \"$CHROOT/dev/pts\"\n" +
             "    make_private_mount \"$CHROOT/dev\"\n" +
             "    make_private_mount \"$CHROOT/sdcard\"\n" +
             "    make_private_mount \"$CHROOT/external_sd\"\n" +
@@ -1480,6 +1498,7 @@ public final class ChrootManager {
             "            if [ \"${DEBIANTERM_KEEP_MOUNTED:-0}\" != '1' ]; then\n" +
             "                case \"$_dt_ex\" in\n" +
             "                    *'SHOULD_UMOUNT=1'*)\n" +
+            "                        make_private_mount \"$CHROOT/dev/pts\"\n" +
             "                        make_private_mount \"$CHROOT/dev\"\n" +
             "                        make_private_mount \"$CHROOT/sdcard\"\n" +
             "                        make_private_mount \"$CHROOT/external_sd\"\n" +
@@ -1875,7 +1894,7 @@ public final class ChrootManager {
             rtFast =
                 "if [ -x " + shellQuote(rt) + " ]; then\n" +
                 "  _ex=$(" + shellQuote(rt) + " session-exit --chroot " + qChroot + " --session-dir " + shellQuote(sessionDir) + " --kill-all 2>/dev/null) && {\n" +
-                "    for _p in " + qChroot + "/dev " + qChroot + "/sdcard " + qChroot + "/external_sd; do\n" +
+                "    for _p in " + qChroot + "/dev/pts " + qChroot + "/dev " + qChroot + "/sdcard " + qChroot + "/external_sd; do\n" +
                 "      mount -o private none \"$_p\" >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate \"$_p\" >/dev/null 2>&1 || mount --make-rprivate \"$_p\" >/dev/null 2>&1 || true\n" +
                 "    done\n" +
                 "    printf '%s\\n' \"$_ex\" | while IFS= read -r _l; do\n" +
@@ -1909,7 +1928,7 @@ public final class ChrootManager {
             "if [ -x " + qScript + " ]; then " + qScript + " umount >/dev/null 2>&1 || true; fi\n" +
             "clear_session_files\n" +
             "stop_all_chroot_procs\n" +
-            "for _p in \"$CHROOT/dev\" \"$CHROOT/sdcard\" \"$CHROOT/external_sd\"; do\n" +
+            "for _p in \"$CHROOT/dev/pts\" \"$CHROOT/dev\" \"$CHROOT/sdcard\" \"$CHROOT/external_sd\"; do\n" +
             "  mount -o private none \"$_p\" >/dev/null 2>&1 || /data/adb/magisk/busybox mount --make-rprivate \"$_p\" >/dev/null 2>&1 || mount --make-rprivate \"$_p\" >/dev/null 2>&1 || true\n" +
             "done\n" +
             "for sub in external_sd sdcard dev/shm dev/pts dev proc sys tmp; do\n" +
